@@ -237,6 +237,8 @@ The server keeps a map of active handlers per `appId`. Each handler holds `appId
 
 - **onMessage:** ignores a message from a connection a newer one replaced. On a connection without a key, the message is the handshake (§6): it is answered, the key is derived, and if the session's application already exists it gets the new key, is reattached, and is **reinitialized for reconnection** (§15). Afterwards, it creates/retrieves the session's application (handing it the connection key on creation), reattaches the connection, extends the session's life, and processes the request (§8).
 
+- **What the client gets wrong is discarded, not failed on.** A message that is not one JSON object, or whose `event` is not a list of strings, is discarded with one warning in the log; so is an `event` item out of the `"<vsid>:<integer>"` shape, a view's formData that is not an object, an event code the view does not handle, and a form value its action cannot convert. The session goes on and its user sees no alert — nothing failed on the server. An error alert (`-1`, §10.2) is left for what does fail there.
+
 - **onClose:** disables pings. If the closing connection is **not** the active one (the typical F5 case, in which a new connection replaced the old one), the close is **ignored**, so as not to bring down the freshly reconnected session. Otherwise, it detaches the connection; if the session is **not** authenticated **or** the server is in immediate-release mode → releases the session. Removes the handler.
 
 - **onError:** a closed-channel error (abrupt disconnection) is routine and only logged; other errors produce a warning and an unexpected-error alert to the session.
@@ -261,9 +263,9 @@ Every message is **one JSON object**. Recognized fields (all optional, combinabl
 
 | Field | Type | Meaning |
 |---|---|---|
-| `ping` | `boolean` | Keep-alive. If `true`, the server extends the session's life and answers the ping (§9.2); it does **not** process events. |
+| `ping` | `boolean` | Keep-alive. If `true` (the boolean; any other value is not a ping), the server extends the session's life and answers the ping (§9.2); it does **not** process events. |
 | `protocol`, `clientKey` | `number`, `string` | Only in the handshake, the 1st message of a connection (§6). |
-| `requestId` | 64-bit integer | Monotonically increasing id. Requests with `requestId <= lastRequestId` or null are **discarded** (idempotency/dedup). |
+| `requestId` | integer, 1 to 2^53−1 | Monotonically increasing id. Requests with `requestId <= lastRequestId`, or without a valid one (absent, not a number, not whole, out of range), are **discarded** (idempotency/dedup); a value out of range is never rounded, which would take it for a larger id than any to come. |
 | `event` | `string[]` | List of events, each item `"<vsid>:<eventCode>"`. Repeated items are counted. |
 | `"<vsid>"` | `object` | For each vsid present as a top-level key, the value is that view's **formData** (client→server synchronization). |
 | `storage` | `object` | Client storage bootstrap (§14), with `session` / `persistent` / `persistent-secure` sub-objects. |

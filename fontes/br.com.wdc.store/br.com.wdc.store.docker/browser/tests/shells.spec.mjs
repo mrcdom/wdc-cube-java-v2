@@ -5,6 +5,29 @@ import { test, expect } from "@playwright/test"
 
 const RECEIPT = "Purchase completed successfully!"
 
+// The trace does not keep the socket's frames, where a remote shell's answers are: each test records them, with the
+// page's console, and a failed one attaches them (and prints the last ones to the log).
+let wire = []
+
+test.beforeEach(async ({ page }) => {
+  wire = []
+  const at = () => new Date().toISOString().slice(11, 23)
+  page.on("console", (m) => wire.push(`${at()} console.${m.type()} ${m.text()}`))
+  page.on("websocket", (ws) => {
+    wire.push(`${at()} open ${ws.url()}`)
+    ws.on("framesent", (f) => wire.push(`${at()} >> ${String(f.payload).slice(0, 2000)}`))
+    ws.on("framereceived", (f) => wire.push(`${at()} << ${String(f.payload).slice(0, 2000)}`))
+    ws.on("close", () => wire.push(`${at()} closed`))
+  })
+})
+
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) {
+    await testInfo.attach("socket-and-console.txt", { body: wire.join("\n"), contentType: "text/plain" })
+    console.log(wire.slice(-30).join("\n"))
+  }
+})
+
 test("React: signs in, buys a product and sees the receipt", async ({ page }) => {
   await page.goto("/remote.shell.react/")
   await page.getByRole("textbox", { name: "Username" }).fill("jdoe")

@@ -27,13 +27,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static String asString(ExtensibleObjectInput input, String defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case STRING -> input.nextString();
-			case BOOLEAN -> CoerceUtils.asString(input.nextBoolean(), defaultValue);
-			case NUMBER -> CoerceUtils.asString(input.nextNumber(), defaultValue);
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case STRING -> input.nextString();
+				case BOOLEAN -> CoerceUtils.asString(input.nextBoolean(), defaultValue);
+				case NUMBER -> CoerceUtils.asString(input.nextNumber(), defaultValue);
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	public static String asTrimmedString(ExtensibleObjectInput input) {
@@ -70,13 +76,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Boolean asBoolean(ExtensibleObjectInput input, Boolean defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case BOOLEAN -> input.nextBoolean();
-			case STRING -> CoerceUtils.asBoolean(input.nextString());
-			case NUMBER -> CoerceUtils.asBoolean(input.nextNumber(), defaultValue);
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case BOOLEAN -> input.nextBoolean();
+				case STRING -> CoerceUtils.asBoolean(input.nextString());
+				case NUMBER -> CoerceUtils.asBoolean(input.nextNumber(), defaultValue);
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Byte
@@ -86,13 +98,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Byte asByte(ExtensibleObjectInput input, Byte defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> (byte) input.nextInt();
-			case BOOLEAN -> CoerceUtils.asByte(input.nextBoolean());
-			case STRING -> CoerceUtils.asByte(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> (byte) input.nextInt();
+				case BOOLEAN -> CoerceUtils.asByte(input.nextBoolean());
+				case STRING -> CoerceUtils.asByte(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Short
@@ -102,13 +120,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Short asShort(ExtensibleObjectInput input, Short defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> (short) input.nextInt();
-			case BOOLEAN -> CoerceUtils.asShort(input.nextBoolean());
-			case STRING -> CoerceUtils.asShort(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> (short) input.nextInt();
+				case BOOLEAN -> CoerceUtils.asShort(input.nextBoolean());
+				case STRING -> CoerceUtils.asShort(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Integer
@@ -118,13 +142,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Integer asInteger(ExtensibleObjectInput input, Integer defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> input.nextInt();
-			case BOOLEAN -> CoerceUtils.asInteger(input.nextBoolean());
-			case STRING -> CoerceUtils.asInteger(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> input.nextInt();
+				case BOOLEAN -> CoerceUtils.asInteger(input.nextBoolean());
+				case STRING -> CoerceUtils.asInteger(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Character
@@ -134,13 +164,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Character asCharacter(ExtensibleObjectInput input, Character defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case STRING -> CoerceUtils.asCharacter(input.nextString());
-			case NUMBER -> CoerceUtils.asCharacter(input.nextInt());
-			case BOOLEAN -> CoerceUtils.asCharacter(input.nextBoolean());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case STRING -> CoerceUtils.asCharacter(input.nextString());
+				case NUMBER -> CoerceUtils.asCharacter(input.nextInt());
+				case BOOLEAN -> CoerceUtils.asCharacter(input.nextBoolean());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Long
@@ -150,13 +186,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Long asLong(ExtensibleObjectInput input, Long defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> input.nextLong();
-			case BOOLEAN -> CoerceUtils.asLong(input.nextBoolean());
-			case STRING -> CoerceUtils.asLong(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> input.nextLong();
+				case BOOLEAN -> CoerceUtils.asLong(input.nextBoolean());
+				case STRING -> CoerceUtils.asLong(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: BigInteger
@@ -166,13 +208,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static BigInteger asBigInteger(ExtensibleObjectInput input, BigInteger defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asBigInteger(input.nextLong());
-			case BOOLEAN -> CoerceUtils.asBigInteger(input.nextBoolean());
-			case STRING -> CoerceUtils.asBigInteger(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asBigInteger(input.nextLong());
+				case BOOLEAN -> CoerceUtils.asBigInteger(input.nextBoolean());
+				case STRING -> CoerceUtils.asBigInteger(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Float
@@ -182,13 +230,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Float asFloat(ExtensibleObjectInput input, Float defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> (float) input.nextDouble();
-			case BOOLEAN -> CoerceUtils.asFloat(input.nextBoolean());
-			case STRING -> CoerceUtils.asFloat(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> (float) input.nextDouble();
+				case BOOLEAN -> CoerceUtils.asFloat(input.nextBoolean());
+				case STRING -> CoerceUtils.asFloat(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Double
@@ -198,13 +252,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static Double asDouble(ExtensibleObjectInput input, Double defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> input.nextDouble();
-			case BOOLEAN -> CoerceUtils.asDouble(input.nextBoolean());
-			case STRING -> CoerceUtils.asDouble(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> input.nextDouble();
+				case BOOLEAN -> CoerceUtils.asDouble(input.nextBoolean());
+				case STRING -> CoerceUtils.asDouble(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: BigDecimal
@@ -214,13 +274,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static BigDecimal asBigDecimal(ExtensibleObjectInput input, BigDecimal defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asBigDecimal(input.nextDouble());
-			case BOOLEAN -> CoerceUtils.asBigDecimal(input.nextBoolean());
-			case STRING -> CoerceUtils.asBigDecimal(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asBigDecimal(input.nextDouble());
+				case BOOLEAN -> CoerceUtils.asBigDecimal(input.nextBoolean());
+				case STRING -> CoerceUtils.asBigDecimal(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: java.util.Date
@@ -230,12 +296,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static java.util.Date asDate(ExtensibleObjectInput input, java.util.Date defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asDate(input.nextDouble());
-			case STRING -> CoerceUtils.asDate(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asDate(input.nextDouble());
+				case STRING -> CoerceUtils.asDate(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: java.sql.Timestamp
@@ -245,12 +317,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static java.sql.Timestamp asTimestamp(ExtensibleObjectInput input, java.sql.Timestamp defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asTimestamp(input.nextDouble());
-			case STRING -> CoerceUtils.asTimestamp(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asTimestamp(input.nextDouble());
+				case STRING -> CoerceUtils.asTimestamp(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: java.sql.Date
@@ -260,12 +338,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static java.sql.Date asSqlDate(ExtensibleObjectInput input, java.sql.Date defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asSqlDate(input.nextDouble());
-			case STRING -> CoerceUtils.asSqlDate(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asSqlDate(input.nextDouble());
+				case STRING -> CoerceUtils.asSqlDate(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: LocalDate
@@ -275,12 +359,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static LocalDate asLocalDate(ExtensibleObjectInput input, LocalDate defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asLocalDate(input.nextDouble());
-			case STRING -> CoerceUtils.asLocalDate(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asLocalDate(input.nextDouble());
+				case STRING -> CoerceUtils.asLocalDate(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: LocalDateTime
@@ -290,12 +380,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static LocalDateTime asLocalDateTime(ExtensibleObjectInput input, LocalDateTime defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asLocalDateTime(input.nextDouble());
-			case STRING -> CoerceUtils.asLocalDateTime(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asLocalDateTime(input.nextDouble());
+				case STRING -> CoerceUtils.asLocalDateTime(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: OffsetDateTime
@@ -305,12 +401,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static OffsetDateTime asOffsetDateTime(ExtensibleObjectInput input, OffsetDateTime defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asOffsetDateTime(input.nextDouble());
-			case STRING -> CoerceUtils.asOffsetDateTime(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asOffsetDateTime(input.nextDouble());
+				case STRING -> CoerceUtils.asOffsetDateTime(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: ZonedDateTime
@@ -320,12 +422,18 @@ public final class InputCoerceUtils {
 	}
 
 	public static ZonedDateTime asZonedDateTime(ExtensibleObjectInput input, ZonedDateTime defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case NUMBER -> CoerceUtils.asZonedDateTime(input.nextDouble());
-			case STRING -> CoerceUtils.asZonedDateTime(input.nextString());
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case NUMBER -> CoerceUtils.asZonedDateTime(input.nextDouble());
+				case STRING -> CoerceUtils.asZonedDateTime(input.nextString());
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: byte[] (Base64)
@@ -335,13 +443,19 @@ public final class InputCoerceUtils {
 	}
 
 	public static byte[] asByteArray(ExtensibleObjectInput input, byte[] defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case STRING -> CoerceUtils.asByteArray(input.nextString());
-			case BOOLEAN -> CoerceUtils.asByteArray(input.nextBoolean(), defaultValue);
-			case NUMBER -> CoerceUtils.asByteArray(input.nextNumber(), defaultValue);
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case STRING -> CoerceUtils.asByteArray(input.nextString());
+				case BOOLEAN -> CoerceUtils.asByteArray(input.nextBoolean(), defaultValue);
+				case NUMBER -> CoerceUtils.asByteArray(input.nextNumber(), defaultValue);
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: byte[] (Hex)
@@ -351,18 +465,29 @@ public final class InputCoerceUtils {
 	}
 
 	public static byte[] asByteArrayFromHex(ExtensibleObjectInput input, byte[] defaultValue) {
-		return switch (input.peek()) {
-			case NULL -> { input.nextNull(); yield defaultValue; }
-			case STRING -> CoerceUtils.asByteArrayFromHex(input.nextString());
-			case BOOLEAN -> CoerceUtils.asByteArrayFromHex(input.nextBoolean(), defaultValue);
-			case NUMBER -> CoerceUtils.asByteArrayFromHex(input.nextNumber(), defaultValue);
-			default -> throw invalidToken(input);
-		};
+		try {
+			return switch (input.peek()) {
+				case NULL -> { input.nextNull(); yield defaultValue; }
+				case STRING -> CoerceUtils.asByteArrayFromHex(input.nextString());
+				case BOOLEAN -> CoerceUtils.asByteArrayFromHex(input.nextBoolean(), defaultValue);
+				case NUMBER -> CoerceUtils.asByteArrayFromHex(input.nextNumber(), defaultValue);
+				default -> throw invalidToken(input);
+			};
+		} catch (InvalidInputException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw invalidValue(e);
+		}
 	}
 
 	// :: Internal
 
-	private static IllegalStateException invalidToken(ExtensibleObjectInput input) {
-		return new IllegalStateException("No valid value found. peek() = " + input.peek());
+	private static InvalidInputException invalidToken(ExtensibleObjectInput input) {
+		return new InvalidInputException("No valid value found. peek() = " + input.peek());
+	}
+
+	/** A value of the right token that does not convert (a number out of range, a date that is no date…). */
+	private static InvalidInputException invalidValue(RuntimeException cause) {
+		return new InvalidInputException("Invalid value: " + cause.getMessage(), cause);
 	}
 }

@@ -2,6 +2,7 @@ package br.com.wdc.framework.cube.remote.javalin;
 
 import java.nio.channels.ClosedChannelException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -286,17 +287,40 @@ public final class DispatcherController {
             }
         }
 
+        /**
+         * The message as the protocol defines it: one JSON object, whose {@code event}, when present, is a list of
+         * strings. Anything else is the client's mistake, discarded with one line in the log — not a failure of this
+         * host, and nothing the user did.
+         */
         private Map<String, Object> parseRequest(String jsonRequest) {
+            Map<String, Object> request;
             try {
-                return GSON.fromJson(jsonRequest, REQUEST_TYPE.getType());
-            } catch (Exception parseError) {
-                LOG.warn("Failed to parse WebSocket message as JSON", parseError);
-                var app = registry.get(appId);
-                if (app != null) {
-                    app.alertUnexpectedError(LOG, parseError.getMessage(), parseError);
-                }
-                return Collections.emptyMap();
+                request = GSON.fromJson(jsonRequest, REQUEST_TYPE.getType());
+            } catch (RuntimeException parseError) {
+                return discarded("not a JSON object: " + firstLine(parseError.getMessage()));
             }
+            if (request == null) {
+                return discarded("not a JSON object");
+            }
+            var event = request.get("event");
+            if (event != null && !(event instanceof List<?> items && items.stream().allMatch(String.class::isInstance))) {
+                return discarded("its event is not a list of strings");
+            }
+            return request;
+        }
+
+        private Map<String, Object> discarded(String why) {
+            LOG.warn("Discarded a WebSocket message of session {}: {}", RemoteAppSecurity.logName(this.appId), why);
+            return Collections.emptyMap();
+        }
+
+        private static String firstLine(String text) {
+            if (text == null) {
+                return "";
+            }
+            var end = text.indexOf('\n');
+            var line = end < 0 ? text : text.substring(0, end);
+            return line.length() > 200 ? line.substring(0, 200) + "…" : line;
         }
 
         /**

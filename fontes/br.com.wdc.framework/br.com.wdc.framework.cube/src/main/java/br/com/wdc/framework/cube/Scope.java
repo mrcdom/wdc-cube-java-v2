@@ -129,7 +129,7 @@ public abstract class Scope {
             public void submit(int eventCode, int eventQtde, Map<String, Object> formData) {
                 var handler = events.get(eventCode);
                 if (handler == null) {
-                    throw new IllegalArgumentException("eventCode(" + eventCode + ") not handled by " + owner);
+                    throw new ClientInputException("eventCode(" + eventCode + ") not handled by " + owner);
                 }
                 handler.accept(formData);
             }

@@ -731,7 +731,7 @@ The same code only behaves the same if both implementations answer the same — 
 
 What they established, and what keeps them passing:
 
-- **A refusal is the same on both sides.** A value no column holds, a slice out of range, a key missing where one is needed: `InvalidRequestException` in-process, 400 through REST. A body that is not JSON is a 400 too, never a 500.
+- **A refusal is the same on both sides.** A value no column holds, a slice out of range, a key missing where one is needed: `InvalidRequestException` in-process, 400 through REST. A body that is not JSON, a value of another type or out of range for its field (`InvalidInputException`, from the JSON reader and `InputCoerceUtils`), a path id that is no number: a 400 too, never a 500.
 - **The image travels in the entity** (Base64, only when written or projected); `""` in a projection marks the field. An empty image is no image: both are stored as `NULL`.
 - **`User.password` holds a verifier in the repository**, and the repository refuses anything else. The REST API takes the password and stores its verifier: the one difference by design, so the properties never generate a password, and `PasswordStorageTest` covers both sides of it.
 

@@ -303,7 +303,7 @@ public class PurchaseApiController {
 
     private void fetchById(Context ctx) {
         var access = access();
-        Long id = Long.parseLong(ctx.pathParam("id"));
+        Long id = RepositoryApiRoutes.pathId(ctx);
         var result = fetchOne(access, id, null);
         if (result == null) {
             ctx.status(404).contentType("application/json").result("{\"error\":\"Not found\"}");
