@@ -106,6 +106,8 @@ new UserCriteria().userName().startingWith("adm");
 
 This rules out, at compile time, a `between` on a field with no useful ordering: whoever declares the field knows the column type and picks the class.
 
+**`containing` and `startingWith` take the text literally**: a `%` or `_` in it is searched for, not taken as a wildcard (`TextCriterion.escape`; the translation declares the escape, `ESCAPE '\'`). `like` and `ilike` take a pattern, wildcards included.
+
 **Successive requests accumulate, and by default they hold together (`AND`).** That is what makes `ge(start)` followed by `le(end)` — as they come from two screen fields — mean a range, and `ne(1)` with `ne(2)` exclude both. Were `OR` the default, these cases would return almost the whole table with nothing pointing to the error. An alternative is requested with `or()`, and the disjunction applies **within** the field; across fields it is always `AND`:
 
 ```java
@@ -151,6 +153,8 @@ A field that is not a column of the table — `PurchaseCriteria.productId`, whic
 ```
 
 A bare value would not be enough: a field carries several requests, each with its own operator and arity, and the disjunction belongs to the field. Reducing that to `"price": 10.0` would discard everything but equality, and silently. A bare value is still accepted on read, as equality.
+
+**What arrives is checked, never dropped** (`Criterion.restore`, `CriterionCodec.read`): an operator with the wrong number of values, a `null` where null never compares (`GT`, `LIKE`, `BETWEEN`…), a pattern search on a field that is not text, a value that does not read as the field's type (`""` for a number) — each is a 400. Only the JSON `null` is a null operand, and `EQ`/`NE` with it are `IS NULL`/`IS NOT NULL`. Dropped, such a request would leave the field set with no condition behind it, and a `delete` guarded by "the key is set" would go out without a `WHERE`. The translator refuses it too, for a criterion built on the server.
 
 ### The OpenAPI specification is derived from the domain
 
@@ -606,6 +610,8 @@ All entities follow the same endpoint pattern:
 | `POST` | `/api/repo/product/fetch-page` | `ProductCriteria` + `page`, `pageSize` | `{ items, totalItems }` |
 | `POST` | `/api/repo/product/fetch-by-id` | `{ id, projection }` | `Product` |
 | `GET` | `/api/repo/product/{id}` | — | `Product` (404 if it does not exist) |
+
+**Slices and the row cap.** `offset`, `limit`, `page` and `pageSize` are non-negative JSON integers; anything else is a 400. A query returns at most 1000 rows (`RowCap`): a `limit` or `pageSize` above it is refused, `pageSize` is required, and a `fetch` without `limit` that would return more is refused rather than cut short — a list cut at the cap would look complete. The same goes for the `limit`/`offset` of a projected collection.
 
 > The last two exist for consumers of the API from outside. This project's HTTP client
 > does **not** use them: its `fetchById` is the interface's `default`, which builds the criterion and goes

@@ -1,5 +1,6 @@
 package br.com.wdc.framework.domain.criteria;
 
+import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -199,15 +200,25 @@ public final class CriterionCodec {
      *
      * <p>
      * <b>It also accepts a bare value</b> ({@code "price": 10.0}), reading it as equality — the minimal form of an
-     * equality filter, and understanding it costs one {@code if}.
+     * equality filter, and understanding it costs one {@code if}. A bare {@code null} adds no request.
      * </p>
+     *
+     * <p>
+     * <b>A value that does not read is refused</b> ({@link InvalidRequestException}, 400 in the API): only the JSON
+     * {@code null} is a null operand. A token the reader would turn into {@code null} — {@code ""} for a number —
+     * would otherwise become {@code IS NULL}/{@code IS NOT NULL}, and {@code NE [""]} in a {@code delete} would match
+     * every row. A request that does not hold together is refused by {@link Criterion#restore}.
+     * </p>
+     *
+     * @throws InvalidRequestException if a value does not read, or a request does not hold together
      */
     public static <T> void read(ExtensibleObjectInput in, Criterion<?, T> criterion, ValueReader<T> valueReader) {
         if (in.peek() != SerializationToken.BEGIN_OBJECT) {
-            var value = valueReader.read(in);
-            if (value != null) {
-                criterion.restore(Operator.EQ, List.of(value));
+            if (in.peek() == SerializationToken.NULL) {
+                in.nextNull();
+                return;
             }
+            criterion.restore(Operator.EQ, List.of(readValue(in, criterion, valueReader)));
             return;
         }
 
@@ -237,7 +248,9 @@ public final class CriterionCodec {
                 case "v" -> {
                     in.beginArray();
                     while (in.hasNext()) {
-                        values.add(in.peek() == SerializationToken.NULL ? in.nextNull() : valueReader.read(in));
+                        values.add(in.peek() == SerializationToken.NULL
+                                ? in.nextNull()
+                                : readValue(in, criterion, valueReader));
                     }
                     in.endArray();
                 }
@@ -251,6 +264,52 @@ public final class CriterionCodec {
             }
         }
         in.endArray();
+    }
+
+    /**
+     * Reads a value that is not the JSON {@code null}; one the reader makes nothing of, or cannot parse, means a
+     * malformed request.
+     */
+    private static <T> T readValue(ExtensibleObjectInput in, Criterion<?, T> criterion, ValueReader<T> valueReader) {
+        T value;
+        try {
+            value = valueReader.read(in);
+        } catch (NumberFormatException | DateTimeException e) {
+            throw new InvalidRequestException("criterion '" + criterion.name() + "': " + e.getMessage());
+        }
+        if (value == null) {
+            throw new InvalidRequestException(
+                    "criterion '" + criterion.name() + "': a value that is not null doesn't read as one");
+        }
+        return value;
+    }
+
+    /**
+     * Reads a slice number of a request ({@code limit}, {@code offset}, {@code page}, {@code pageSize}): a JSON
+     * integer, not negative.
+     *
+     * <p>
+     * Anything else — {@code null}, text ({@code "10"}), a boolean, a fraction, a negative number — is refused instead
+     * of interpreted: read leniently, {@code null} became 0 (no limit) and a negative number reached the database as a
+     * {@code FETCH -1}. A number that is not given is simply not read.
+     * </p>
+     *
+     * @throws InvalidRequestException if the value is not a non-negative JSON integer
+     */
+    public static int readSliceNumber(ExtensibleObjectInput in, String name) {
+        if (in.peek() != SerializationToken.NUMBER) {
+            throw new InvalidRequestException("'" + name + "' must be an integer");
+        }
+        int value;
+        try {
+            value = in.nextInt();
+        } catch (NumberFormatException e) {
+            throw new InvalidRequestException("'" + name + "' must be an integer");
+        }
+        if (value < 0) {
+            throw new InvalidRequestException("'" + name + "' must not be negative");
+        }
+        return value;
     }
 
     /**

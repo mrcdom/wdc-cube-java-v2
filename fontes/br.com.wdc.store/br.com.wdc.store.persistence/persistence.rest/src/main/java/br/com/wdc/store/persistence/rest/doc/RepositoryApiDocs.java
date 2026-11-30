@@ -16,6 +16,7 @@ import br.com.wdc.store.persistence.rest.AuthApiController;
 import br.com.wdc.store.persistence.rest.ProductApiController;
 import br.com.wdc.store.persistence.rest.PurchaseApiController;
 import br.com.wdc.store.persistence.rest.PurchaseItemApiController;
+import br.com.wdc.store.persistence.rest.RowCap;
 import br.com.wdc.store.persistence.rest.UserApiController;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.Components;
@@ -366,8 +367,11 @@ public final class RepositoryApiDocs {
                 .addProperty("offset",
                         new IntegerSchema().description("Zero-based row offset").minimum(BigDecimal.ZERO))
                 .addProperty("limit",
-                        new IntegerSchema().description("Maximum rows to return — 0 means unlimited")
-                                .minimum(BigDecimal.ZERO))
+                        new IntegerSchema().description("Maximum rows to return. Without it (or 0), the query is "
+                                + "refused when it would return more than " + RowCap.MAX_ROWS
+                                + " rows: page it with limit and offset")
+                                .minimum(BigDecimal.ZERO)
+                                .maximum(BigDecimal.valueOf(RowCap.MAX_ROWS)))
                 .addProperty("projection", new ObjectSchema()
                         .description("Partial entity declaring which fields to include in the response"));
     }
@@ -378,9 +382,12 @@ public final class RepositoryApiDocs {
                         Common parameters of a paginated query. Each entity's criteria fields and `orderBy` are \
                         in its own schema, and the accepted body is the union of both.""")
                 .addProperty("page", new IntegerSchema().description("Zero-based page index").minimum(BigDecimal.ZERO))
-                .addProperty("pageSize", new IntegerSchema().description("Rows per page").minimum(BigDecimal.ONE))
+                .addProperty("pageSize", new IntegerSchema().description("Rows per page")
+                        .minimum(BigDecimal.ONE)
+                        .maximum(BigDecimal.valueOf(RowCap.MAX_ROWS)))
                 .addProperty("projection", new ObjectSchema()
-                        .description("Partial entity declaring which fields to include in the response"));
+                        .description("Partial entity declaring which fields to include in the response"))
+                .addRequiredItem("pageSize");
     }
 
     private static Schema<?> fetchByIdRequest() {

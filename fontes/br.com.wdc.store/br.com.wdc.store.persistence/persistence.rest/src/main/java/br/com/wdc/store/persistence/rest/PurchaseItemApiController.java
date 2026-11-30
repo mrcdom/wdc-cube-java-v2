@@ -3,10 +3,11 @@ package br.com.wdc.store.persistence.rest;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
+import br.com.wdc.framework.domain.criteria.CriterionCodec;
 import br.com.wdc.framework.domain.security.policy.DataAccess;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
-import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemCodec;
+import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemRepository;
 import br.com.wdc.store.persistence.rest.doc.Doc;
 import br.com.wdc.store.persistence.rest.security.PurchaseItemDataPolicy;
@@ -203,8 +204,8 @@ public class PurchaseItemApiController {
             var name = reader.nextName();
             switch (name) {
             case "projection" -> criteria.withProjection(codec.readEntity(reader));
-            case "offset" -> offset = InputCoerceUtils.asInteger(reader, 0);
-            case "limit" -> limit = InputCoerceUtils.asInteger(reader, 0);
+            case "offset" -> offset = CriterionCodec.readSliceNumber(reader, "offset");
+            case "limit" -> limit = CriterionCodec.readSliceNumber(reader, "limit");
             default -> {
                 if (!codec.readCriteriaField(reader, name, criteria))
                     reader.skipValue();
@@ -213,7 +214,8 @@ public class PurchaseItemApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var items = plan.apply(repo().fetch(criteria, offset, limit));
+        var rows = repo().fetch(criteria, offset, RowCap.fetchLimit(limit));
+        var items = plan.apply(RowCap.fetched(limit, rows));
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();
@@ -253,8 +255,8 @@ public class PurchaseItemApiController {
             var name = reader.nextName();
             switch (name) {
             case "projection" -> criteria.withProjection(codec.readEntity(reader));
-            case "page" -> pageIx = InputCoerceUtils.asInteger(reader, 0);
-            case "pageSize" -> pageSz = InputCoerceUtils.asInteger(reader, 0);
+            case "page" -> pageIx = CriterionCodec.readSliceNumber(reader, "page");
+            case "pageSize" -> pageSz = CriterionCodec.readSliceNumber(reader, "pageSize");
             default -> {
                 if (!codec.readCriteriaField(reader, name, criteria))
                     reader.skipValue();
@@ -263,7 +265,7 @@ public class PurchaseItemApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var page = repo().fetchPage(criteria, pageIx, pageSz);
+        var page = repo().fetchPage(criteria, pageIx, RowCap.pageSize(pageSz));
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();

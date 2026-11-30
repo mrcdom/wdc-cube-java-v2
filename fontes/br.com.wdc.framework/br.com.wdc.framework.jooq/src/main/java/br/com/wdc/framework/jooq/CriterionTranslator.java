@@ -13,6 +13,8 @@ import org.jooq.impl.DSL;
 
 import br.com.wdc.framework.domain.criteria.Criterion;
 import br.com.wdc.framework.domain.criteria.Operator;
+import br.com.wdc.framework.domain.criteria.TextCriterion;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 
 /**
  * Translates a criteria field into a jOOQ condition.
@@ -190,8 +192,10 @@ public final class CriterionTranslator {
 
         var values = convert(predicate.values(), converter);
         if (!op.accepts(values.size())) {
-            // Operator and values disagree — ignoring is better than emitting SQL the database would refuse.
-            return null;
+            // Refused, not dropped: dropping it would leave the field set with no condition behind it, and a delete
+            // guarded by "the key is set" would go out without a WHERE. From the wire, Criterion.restore refuses first.
+            throw new IllegalArgumentException(
+                    "criterion: " + op + " doesn't accept " + values.size() + " value(s)");
         }
 
         return switch (op) {
@@ -201,8 +205,9 @@ public final class CriterionTranslator {
         case GE -> column.ge(values.get(0));
         case LT -> column.lt(values.get(0));
         case LE -> column.le(values.get(0));
-        case LIKE -> textual(column).like((String) values.get(0));
-        case ILIKE -> textual(column).likeIgnoreCase((String) values.get(0));
+        // the escape is declared: it is what containing/startingWith use, and not every database has a default one
+        case LIKE -> textual(column).like(pattern(op, values.get(0)), TextCriterion.ESCAPE);
+        case ILIKE -> textual(column).likeIgnoreCase(pattern(op, values.get(0)), TextCriterion.ESCAPE);
         case BETWEEN -> column.between(values.get(0), values.get(1));
         case IN -> values.isEmpty() ? DSL.falseCondition() : column.in(values);
         default -> null;
@@ -216,6 +221,14 @@ public final class CriterionTranslator {
     @SuppressWarnings("unchecked")
     private static <B> Field<String> textual(Field<B> column) {
         return (Field<String>) column;
+    }
+
+    /** The pattern of a {@code LIKE}: text, or a refusal (400). {@code Criterion.restore} refuses first. */
+    private static String pattern(Operator op, Object value) {
+        if (value instanceof String text) {
+            return text;
+        }
+        throw new InvalidRequestException("criterion: " + op + " only applies to text");
     }
 
     private static <A, B> List<B> convert(Collection<A> values, Function<A, B> converter) {
