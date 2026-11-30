@@ -182,7 +182,7 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
 
     protected void alertThereIsItemWhichValueIsLessThanOne() {
         this.scope.errorCode.set(1);
-        this.scope.errorMessage.set(Messages.errorCartEmptyPurchase());
+        this.scope.errorMessage.set(Messages.errorCartQuantityBelowOne());
         this.clearErrorAfterDelay();
     }
 
@@ -194,7 +194,7 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
 
     protected void alertPurchaseOfEmptyCart() {
         this.scope.errorCode.set(3);
-        this.scope.errorMessage.set(Messages.errorCartQuantityBelowOne());
+        this.scope.errorMessage.set(Messages.errorCartEmptyPurchase());
         this.clearErrorAfterDelay();
     }
 

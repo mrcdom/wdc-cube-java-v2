@@ -318,7 +318,7 @@ export function text(language: Language, key: MessageKey | string, args?: Record
   const fallback = TEXTS[DEFAULT_LANGUAGE] as Record<string, string>
   const raw = texts[key] ?? fallback[key] ?? key
   if (!args) return raw
-  return raw.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (whole, name: string) => (name in args ? args[name] : whole))
+  return raw.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (whole, name: string) => (name in args ? (args[name] ?? "") : whole))
 }
 
 /** The text of a message from the presentation, in a language. */

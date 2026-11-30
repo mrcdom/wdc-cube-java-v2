@@ -337,7 +337,8 @@ public class StoreTeaVMApplication extends StoreApplication {
         }
 
         var location = intentSigner.stripSignature(hash);
-        new Thread(() -> {
+        // one action at a time: Back during a slow action waits for it, instead of navigating under it
+        new Thread(() -> this.runExclusively(() -> {
             this.navigatingFromBrowser = true;
             try {
                 this.go(location);
@@ -346,7 +347,7 @@ public class StoreTeaVMApplication extends StoreApplication {
             } finally {
                 this.navigatingFromBrowser = false;
             }
-        }).start();
+        })).start();
     }
 
     @JSBody(params = "url", script = "history.pushState(null, '', url);")

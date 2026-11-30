@@ -1,9 +1,25 @@
 package br.com.wdc.store.test;
 
+import java.util.List;
+
 import org.junit.Assert;
 import org.junit.Test;
 
+import br.com.wdc.framework.cube.CubeIntent;
+import br.com.wdc.framework.cube.CubePlace;
+import br.com.wdc.framework.cube.Scope;
+import br.com.wdc.store.domain.exception.InvalidCartItemException;
+import br.com.wdc.store.domain.purchase.PurchaseCriteria;
+import br.com.wdc.store.domain.purchase.PurchaseRepository;
+import br.com.wdc.store.i18n.Message;
+import br.com.wdc.store.i18n.Messages;
+import br.com.wdc.store.i18n.StoreMessages;
+import br.com.wdc.store.presentation.presenter.RootKeys;
 import br.com.wdc.store.presentation.presenter.open.login.LoginKeys;
+import br.com.wdc.store.presentation.presenter.restricted.cart.calls.PurchaseCreate;
+import br.com.wdc.store.presentation.presenter.restricted.cart.structs.CartItem;
+import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
+import br.com.wdc.store.presentation.presenter.restricted.receipt.calls.ReceiptQuery;
 import br.com.wdc.store.scripts.sgbd.DBReset;
 import br.com.wdc.store.test.mock.viewimpl.CartViewMock;
 import br.com.wdc.store.test.mock.viewimpl.HomeViewMock;
@@ -186,5 +202,108 @@ public class StoreWorkflowTest extends BasePresentationTest {
 
         cart.rows.get().get(0).onRemove.run();
         Assert.assertNull("An empty cart goes back to the home", homeView.scope.content.get());
+    }
+
+    // :: A reused presenter shows itself in the slot it is offered now
+
+    @Test
+    public void aReusedPresenter_showsItselfInTheSlotItIsOfferedNow() {
+        new LoginKeys(this.app).flip();
+        assertShowsInTheNewSlot(LoginKeys.PLACE, intent -> new LoginKeys(this.app, intent));
+
+        LoginViewMock.cast(this.app.viewOf(this.app.getRootView().scope.content.get())).scope.onEnter.run("admin", "admin");
+        assertShowsInTheNewSlot(HomeKeys.PLACE, intent -> new HomeKeys(this.app, intent));
+    }
+
+    private void assertShowsInTheNewSlot(CubePlace place, java.util.function.Function<CubeIntent, RootKeys> keys) {
+        var presenter = this.app.presenterAt(place);
+        Assert.assertNotNull(place.toString(), presenter);
+        var offered = new java.util.concurrent.atomic.AtomicReference<Scope>();
+        var intent = this.app.newIntent();
+        keys.apply(intent)
+                .withParentSlot(offered::set);
+
+        presenter.applyParameters(intent, false, true);
+
+        Assert.assertNotNull(place + " puts its scope in the slot offered now", offered.get());
+    }
+
+    // :: Products panel
+
+    @Test
+    public void theProductsPanel_inventsNoDescription_andIsInNameOrder() {
+        var products = gotoRestricted().getProductsPanelScope().products.get();
+
+        Assert.assertEquals(List.of("2GB Flash Drive", "Italian Design Coffee Maker", "Thread Seal Tape", "Wilson Ball"),
+                products.stream()
+                        .map(p -> p.name)
+                        .toList());
+        for (var product : products) {
+            Assert.assertNull("the panel does not read the description: " + product.description, product.description);
+        }
+    }
+
+    // :: Receipt
+
+    @Test
+    public void aReceipt_keepsTheIdsOfItsItems_inOrder() {
+        var receipt = new ReceiptQuery()
+                .withPurchaseId(DBReset.ADMIN_SECOND_PURCHASE_ID)
+                .withUserId(DBReset.ADMIN_ID)
+                .run();
+
+        var ids = receipt.items.stream()
+                .map(i -> i.id)
+                .toList();
+        Assert.assertEquals(2, ids.size());
+        Assert.assertTrue("ids of the rows: " + ids, ids.get(0) > 0 && ids.get(0) < ids.get(1));
+    }
+
+    // :: Cart
+
+    @Test
+    public void aZeroQuantityAtCheckout_isTheCartsOwnRefusal_andWritesNothing() {
+        var before = PurchaseRepository.BEAN.get()
+                .count(new PurchaseCriteria());
+        var item = new CartItem();
+        item.id = DBReset.WILSON_BALL_ID;
+        item.quantity = 0;
+
+        Assert.assertThrows(InvalidCartItemException.class, () -> new PurchaseCreate()
+                .withUserId(DBReset.ADMIN_ID)
+                .withItems(List.of(item))
+                .run());
+
+        Assert.assertEquals(before, PurchaseRepository.BEAN.get()
+                .count(new PurchaseCriteria()));
+    }
+
+    @Test
+    public void eachCartAlert_saysWhatHappened() {
+        var homeView = gotoRestricted();
+        homeView.getProductsPanelScope().onOpenProduct.run(DBReset.FLASH_DRIVE_2GB_ID);
+        ProductViewMock.cast(this.app.viewOf(homeView.scope.content.get())).scope.onAddToCart.run(1);
+        var cart = CartViewMock.cast(this.app.viewOf(homeView.scope.content.get())).scope;
+
+        cart.rows.get()
+                .get(0).onModifyQuantity.run(0);
+        Assert.assertEquals(Messages.errorCartQuantityBelowOne(), cart.errorMessage.get());
+
+        this.app.getCart()
+                .clear();
+        cart.onBuy.run();
+        Assert.assertEquals(Messages.errorCartEmptyPurchase(), cart.errorMessage.get());
+    }
+
+    // :: Messages
+
+    @Test
+    public void aMessageArgumentGivenAsNull_showsAsNothing() {
+        var args = new java.util.HashMap<String, String>();
+        args.put("reason", null);
+
+        Assert.assertEquals("Access denied: ", new Message(StoreMessages.ERROR_ACCESS_DENIED, args).in("en-US"));
+        Assert.assertEquals("Access denied: ", Messages.errorAccessDenied(null)
+                .in("en-US"));
     }
 }

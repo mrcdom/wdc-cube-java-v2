@@ -20,7 +20,8 @@ public class ProductListQuery extends ResourceQuery<List<ProductInfo>> {
     @Override
     public List<ProductInfo> run() {
         var criteria = new ProductCriteria()
-                .withProjection(ProductInfo.projection());
+                .withProjection(ProductInfo.projection())
+                .withOrderBy(ProductCriteria.OrderBy.NAME_A_TO_Z);
 
         criteria.projection()
                 .withDescription(null);

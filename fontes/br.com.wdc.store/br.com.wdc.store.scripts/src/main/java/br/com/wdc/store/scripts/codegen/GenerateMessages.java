@@ -223,7 +223,8 @@ public final class GenerateMessages {
                             if (close > i) {
                                 String name = text.substring(i + 1, close);
                                 if (args.containsKey(name)) {
-                                    out.append(args.get(name));
+                                    String value = args.get(name);
+                                    out.append(value != null ? value : "");
                                     i = close + 1;
                                     continue;
                                 }
@@ -302,7 +303,7 @@ public final class GenerateMessages {
                   const fallback = TEXTS[DEFAULT_LANGUAGE] as Record<string, string>
                   const raw = texts[key] ?? fallback[key] ?? key
                   if (!args) return raw
-                  return raw.replace(/\\{([A-Za-z][A-Za-z0-9]*)\\}/g, (whole, name: string) => (name in args ? args[name] : whole))
+                  return raw.replace(/\\{([A-Za-z][A-Za-z0-9]*)\\}/g, (whole, name: string) => (name in args ? (args[name] ?? "") : whole))
                 }
 
                 /** The text of a message from the presentation, in a language. */

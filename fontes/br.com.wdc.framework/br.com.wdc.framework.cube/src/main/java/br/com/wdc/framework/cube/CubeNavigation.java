@@ -59,6 +59,7 @@ public class CubeNavigation<T extends CubeApplication> {
 
                 var holder = new PresenterHolder();
                 holder.id = place.getId();
+                holder.place = place;
                 holder.deepst = deepest;
 
                 var presenter = curPresenterMap.get(place.getId());
@@ -153,7 +154,10 @@ public class CubeNavigation<T extends CubeApplication> {
             this.app.presenterMap.clear();
             this.app.presenterMap.putAll(finalMap);
         } finally {
-            this.app.lastPlace = this.targetPlace;
+            // where the composition ended: the target, or the presenter that stopped it (goAhead = false)
+            this.app.lastPlace = nextPresenters.isEmpty()
+                    ? this.targetPlace
+                    : nextPresenters.get(nextPresenters.size() - 1).place;
             this.app.navigation = null;
             this.app.updateHistory();
         }
@@ -181,6 +185,7 @@ public class CubeNavigation<T extends CubeApplication> {
 
     private static class PresenterHolder {
         Integer id;
+        CubePlace place;
         CubePresenter presenter;
         boolean initialize;
         boolean deepst;

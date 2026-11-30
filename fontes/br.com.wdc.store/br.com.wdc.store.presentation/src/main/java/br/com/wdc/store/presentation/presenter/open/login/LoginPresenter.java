@@ -54,10 +54,8 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
 
     @Override
     public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
-        if (initialization) {
-            ownerSlot = new LoginKeys(app, intent).parentSlot();
-        }
-
+        // read on every navigation: a presenter reused by place may be offered another slot
+        ownerSlot = new LoginKeys(app, intent).parentSlot();
         ownerSlot.setScope(this.scope);
 
         return true;
