@@ -1,6 +1,8 @@
 package br.com.wdc.framework.cube.remote;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -269,9 +271,11 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
 
         scheduler.execute(() -> {
             try {
-                app.flushDirtyViewsFromRegistry();
+                if (!app.flushDirtyViewsFromRegistry()) {
+                    enqueueDirty(app); // busy now: the background flush takes it
+                }
             } catch (Exception e) {
-                LOG.error("Immediate flush error for app {}", app.getId(), e);
+                LOG.error("Immediate flush error for app {}", RemoteAppSecurity.logName(app.getId()), e);
             }
         });
     }
@@ -292,14 +296,27 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
         }
     }
 
-    private void executeBackgroundFlush() {
+    /**
+     * Flushes each dirty session, from this one thread. A session busy now (a slow action holds it, or its socket is slow
+     * to take an answer) is not waited for: it goes back to the queue for the next tick, after the others are served.
+     */
+    void executeBackgroundFlush() {
+        List<T> busy = null;
         T app;
         while ((app = dirtyAppQueue.poll()) != null) {
             try {
-                app.flushDirtyViewsFromRegistry();
+                if (!app.flushDirtyViewsFromRegistry()) {
+                    if (busy == null) {
+                        busy = new ArrayList<>();
+                    }
+                    busy.add(app);
+                }
             } catch (Exception e) {
-                LOG.error("Background flush error for app {}", app.getId(), e);
+                LOG.error("Background flush error for app {}", RemoteAppSecurity.logName(app.getId()), e);
             }
+        }
+        if (busy != null) {
+            busy.forEach(this::enqueueDirty);
         }
     }
 }

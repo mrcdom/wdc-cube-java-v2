@@ -107,6 +107,9 @@ export class FlushRequestContext {
     }
 
     if (hasData || this.bootstrapPending) {
+      if (this.bootstrapPending) {
+        this.addCurrentPath(requestObj)
+      }
       this.bootstrapPending = false
       if (this.pendingStorage) {
         requestObj.storage = this.pendingStorage
@@ -117,6 +120,22 @@ export class FlushRequestContext {
         this.startSubmitting()
       }
     }
+  }
+
+  /**
+   * The bootstrap carries the address the client is at (the browser view's `p.path`): a host that no longer has
+   * the session — released, expired, or on another instance — makes it again at that address, not at the root.
+   */
+  private addCurrentPath(requestObj: Record<string, unknown>) {
+    const path = this.app.path
+    if (!path) {
+      return
+    }
+    const form = (requestObj[BROWSER_VSID] as Record<string, unknown> | undefined) ?? {}
+    if (form["p.path"] === undefined) {
+      form["p.path"] = path
+    }
+    requestObj[BROWSER_VSID] = form
   }
 
   /** The connection is open and its handshake is done. */

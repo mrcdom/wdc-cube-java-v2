@@ -115,7 +115,7 @@ public class StoreApplicationImpl extends StoreApplication implements RemoteAppl
 			LOG.error("Running removeInstanceAction", caught);
 		} finally {
 			registry.remove(this.getId());
-			LOG.info("Application removed: {}", this.getId());
+			LOG.info("Application removed: {}", RemoteAppSecurity.logName(this.getId()));
 		}
 	}
 

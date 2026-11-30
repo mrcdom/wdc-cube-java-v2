@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 
 import br.com.wdc.framework.commons.function.Registration;
 import br.com.wdc.framework.commons.log.Log;
+import br.com.wdc.framework.cube.remote.RemoteAppSecurity;
 import br.com.wdc.framework.cube.remote.RemoteApplicationRegistry;
 import br.com.wdc.store.persistence.impl.repository.ProductImageCache;
 import br.com.wdc.store.persistence.impl.security.SessionEvents;
@@ -88,7 +89,7 @@ public final class StoreCluster {
     public Registration shareRemoteSessions(RemoteApplicationRegistry<?> registry) {
         mesh.on(REMOTE_SESSION_MADE, id -> {
             if (registry.releaseIdle(id)) {
-                LOG.debug("Remote session {} moved to another instance: released here", id);
+                LOG.debug("Remote session {} moved to another instance: released here", RemoteAppSecurity.logName(id));
             }
         });
         return registry.onCreated(id -> mesh.publish(REMOTE_SESSION_MADE, id));

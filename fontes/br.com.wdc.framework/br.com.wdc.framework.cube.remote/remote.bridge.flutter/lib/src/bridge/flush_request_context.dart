@@ -114,6 +114,13 @@ class FlushRequestContext {
     if (hasData || _bootstrapPending) {
       if (_bootstrapPending) {
         _bootstrapPending = false;
+        // The address the client is at: a host that no longer has the session (released, expired, or on another
+        // instance) makes it again there, not at the root.
+        if (app.path.isNotEmpty) {
+          final form = (requestObj[browserVsid] as Map<String, dynamic>?) ?? <String, dynamic>{};
+          form.putIfAbsent('p.path', () => app.path);
+          requestObj[browserVsid] = form;
+        }
         // Every stored value, ciphered with this connection's key.
         final storage = _buildBootstrapStorage();
         if (storage.isNotEmpty) {

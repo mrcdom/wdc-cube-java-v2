@@ -350,22 +350,41 @@ public class RemoteApplicationSupport {
 
     // :: Flush (called by registry)
 
-    public void flushDirtyViewsFromRegistry() {
+    /**
+     * Sends what changed outside a request. Runs on the registry's flush thread, which serves every session: a session
+     * busy now — a navigation holds it, or a request is writing to its socket — is not waited for.
+     *
+     * @return {@code false} when the session was busy and nothing was flushed
+     */
+    public boolean flushDirtyViewsFromRegistry() {
         this.dirtyQueued.set(false);
 
         if (this.dirtyViewMap.isEmpty() || this.wsSession == null) {
-            return;
+            return true;
         }
 
+        if (!this.lock.tryLock()) {
+            return false;
+        }
         try {
-            this.drainAndSend(null);
+            if (!this.writeLock.tryLock()) {
+                return false;
+            }
+            try {
+                this.drainAndSend(null);
+            } finally {
+                this.writeLock.unlock();
+            }
         } catch (Exception e) {
             LOG.error("Error during background flush", e);
+        } finally {
+            this.lock.unlock();
         }
         // Re-enqueue if views became dirty during flush
         if (!this.dirtyViewMap.isEmpty()) {
             host.getRegistry().enqueueDirty(this.getOwnerAsRemoteApp());
         }
+        return true;
     }
 
     // :: Registry coordination

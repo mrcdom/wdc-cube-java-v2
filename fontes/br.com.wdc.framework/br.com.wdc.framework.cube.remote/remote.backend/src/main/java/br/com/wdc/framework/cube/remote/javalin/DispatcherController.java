@@ -90,7 +90,7 @@ public final class DispatcherController {
             String sessionId = ctx.pathParam("id");
             Handler handler = activeHandlers.computeIfAbsent(sessionId, id -> new Handler(id, security, registry));
             handler.onConnectOpen(ctx);
-            LOG.debug("WebSocket dispatcher connected for session: {}", sessionId);
+            LOG.debug("WebSocket dispatcher connected for session: {}", RemoteAppSecurity.logName(sessionId));
         } catch (Exception e) {
             LOG.error("Error during WebSocket connect", e);
             try {
@@ -179,7 +179,8 @@ public final class DispatcherController {
                 this.activeWsSessionId = ctx.sessionId();
                 this.wsSession = ctx;
 
-                LOG.debug("WebSocket connection established for session: {} (wsId: {})", appId, this.activeWsSessionId);
+                LOG.debug("WebSocket connection established for session: {} (wsId: {})", RemoteAppSecurity.logName(appId),
+                        this.activeWsSessionId);
 
             } catch (Exception e) {
                 LOG.error("Error during WebSocket connection open", e);
@@ -220,7 +221,7 @@ public final class DispatcherController {
                 }
 
             } catch (CapacityExceededException e) {
-                LOG.warn("WebSocket rejected (capacity exceeded) for session: {}", this.appId);
+                LOG.warn("WebSocket rejected (capacity exceeded) for session: {}", RemoteAppSecurity.logName(this.appId));
                 try {
                     ctx.closeSession(CLOSE_CAPACITY_EXCEEDED, "capacity_exceeded");
                 } catch (Exception closeErr) {
@@ -249,11 +250,11 @@ public final class DispatcherController {
                     app.setWsSession(null);
                     if (!app.isAuthenticated() || registry.isImmediateRelease()) {
                         LOG.debug("Releasing session on disconnect: {} (authenticated={}, immediateRelease={})",
-                                appId, app.isAuthenticated(), registry.isImmediateRelease());
+                                RemoteAppSecurity.logName(appId), app.isAuthenticated(), registry.isImmediateRelease());
                         app.release();
                     }
                 }
-                LOG.debug("WebSocket connection closed for session: {}", appId);
+                LOG.debug("WebSocket connection closed for session: {}", RemoteAppSecurity.logName(appId));
 
                 handlers.remove(appId);
 
@@ -270,11 +271,11 @@ public final class DispatcherController {
                 // ClosedChannelException is routine — the client disconnected abruptly.
                 // Log at DEBUG to avoid polluting the log with expected network events.
                 if (error instanceof ClosedChannelException) {
-                    LOG.debug("WebSocket closed abruptly for session {}", appId);
+                    LOG.debug("WebSocket closed abruptly for session {}", RemoteAppSecurity.logName(appId));
                     return;
                 }
 
-                LOG.warn("WebSocket error for session {}: {}", appId, error.getMessage(), error);
+                LOG.warn("WebSocket error for session {}: {}", RemoteAppSecurity.logName(appId), error.getMessage(), error);
 
                 RemoteApplication app = registry.get(appId);
                 if (app != null) {
@@ -307,7 +308,8 @@ public final class DispatcherController {
             var protocol = request.get("protocol") instanceof Number n ? n.intValue() : null;
             var clientKey = request.get("clientKey") instanceof String k ? k : null;
             if (protocol == null || protocol != PROTOCOL || clientKey == null) {
-                LOG.warn("WebSocket refused: unsupported protocol {} for session: {}", protocol, this.appId);
+                LOG.warn("WebSocket refused: unsupported protocol {} for session: {}", protocol,
+                        RemoteAppSecurity.logName(this.appId));
                 ctx.send("{\"error\":\"unsupported-protocol\",\"protocols\":[" + PROTOCOL + "]}");
                 ctx.closeSession(CLOSE_UNSUPPORTED_PROTOCOL, "unsupported_protocol");
                 return;
@@ -321,7 +323,7 @@ public final class DispatcherController {
                 key = ChannelCrypto.deriveKey(own.getPrivate(), peer, this.appId);
                 serverKey = ChannelCrypto.encodePublicKey(own.getPublic());
             } catch (IllegalArgumentException invalidKey) {
-                LOG.warn("WebSocket refused: invalid client key for session: {}", this.appId);
+                LOG.warn("WebSocket refused: invalid client key for session: {}", RemoteAppSecurity.logName(this.appId));
                 ctx.closeSession(CLOSE_SESSION_INVALID, "reload_required");
                 return;
             }
