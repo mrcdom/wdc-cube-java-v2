@@ -48,7 +48,7 @@ bridge.registerComponents(BrowserView, LoginView, CartView /* , ... the shell's 
 
 // In a view component (registered under the scope's CLASS_ID; vsid is its instance id), firing event 1 of the login:
 bridge.setFormField(vsid, "p.userName", userName)
-bridge.setFormField(vsid, "p.password", await bridge.cipher(password))
+bridge.setSecretFormField(vsid, "p.password", password) // ciphered when its request goes out
 bridge.submit(vsid, 1)
 ```
 
@@ -59,7 +59,7 @@ The bridge speaks **remote protocol version 1** ([docs/bridge-skeleton-protocol.
 1. **Session identity**: the page reads the `app_id` cookie the host plants (and removes it), then keeps the `appId` in session storage, so an F5 reuses the same session.
 2. **Handshake, on every connection** (the first and each reconnection): the first and only message is `{"protocol": 1, "clientKey": "<Base64 SPKI of an ephemeral P-256 public key>"}`. Nothing else goes out — no request, no ping — until the host answers `{"protocol": 1, "serverKey": "..."}`; requests made meanwhile wait and go out after it, in order, in the bootstrap message (with the bootstrap `storage`, ciphered with the new key).
 3. **Connection key**: `HKDF-SHA256(ikm = ECDH x-coordinate (32 bytes), salt = UTF-8 appId, info = "wdc-cube-remote/aes-256-gcm/v1")`, 32 bytes. No long-lived key exists on either side.
-4. **Ciphered values** (storage in both directions, sensitive event parameters such as `p.password` via `bridge.cipher()`): AES-256-GCM, 128-bit tag, a random 12-byte IV per value, `Base64(IV ‖ ciphertext ‖ tag)`. `bridge.cipher()` waits for the connection's key, so a value is never sent in plaintext. A storage value that does not authenticate is refused.
+4. **Ciphered values** (storage in both directions, sensitive event parameters such as `p.password` via `bridge.setSecretFormField()`): AES-256-GCM, 128-bit tag, a random 12-byte IV per value, `Base64(IV ‖ ciphertext ‖ tag)`. A secret form value is kept as typed until its request goes out, and ciphered then with the key of the connection it goes on — one typed while the connection was down goes out with the next connection's key, never in plaintext. A storage value that does not authenticate is refused.
 5. **Version refusal**: on `{"error": "unsupported-protocol"}` (or close `4002`) the bridge stops for good — it does not reconnect — and the browser view shows the alert "This page is out of date. Reload it to continue." (`scope.outdated` is set); its OK reloads the page.
 6. **Navigation signature**: `sign` parameter on each intent, validated by the host.
 

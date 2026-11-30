@@ -133,3 +133,73 @@ test("no ping goes out before the handshake answer", async () => {
     vi.useRealTimers()
   }
 })
+
+test("a secret typed while the connection is down goes out ciphered with the next connection's key", async () => {
+  const app = newApp()
+  app.onStart()
+  const first = await waitFor(() => FakeWebSocket.latest())
+  const firstKey = await connect(app, first)
+  await waitFor(() => sentAfterHandshake(first).length > 0)
+
+  first.hostClose(1006) // the connection drops; the user signs in meanwhile
+  app.setFormField("c677cda52d14:2", "p.userName", "admin")
+  app.setSecretFormField("c677cda52d14:2", "p.password", "s3cret")
+  app.submit("c677cda52d14:2", 1)
+
+  app.connect()
+  const second = await waitFor(() => (FakeWebSocket.instances.length === 2 ? FakeWebSocket.latest() : null))
+  const secondKey = await connect(app, second)
+
+  const login = await waitFor(() => sentAfterHandshake(second).find((message) => "c677cda52d14:2" in message))
+  const form = login["c677cda52d14:2"] as Record<string, string>
+  expect(form["p.userName"]).toBe("admin")
+  expect(hostDecipher(secondKey, form["p.password"])).toBe("s3cret")
+  expect(() => hostDecipher(firstKey, form["p.password"])).toThrow()
+})
+
+test("a secret never goes out as typed", () => {
+  const app = newApp()
+  app.setSecretFormField("c677cda52d14:2", "p.password", "s3cret")
+  expect(() => JSON.stringify(app.formMap)).toThrow()
+})
+
+test("a refused session (4001) reloads once; refused again before any handshake, the page is out of date", async () => {
+  const reload = vi.fn()
+  vi.stubGlobal("location", { ...globalThis.location, reload, hash: "" })
+
+  const app = newApp()
+  app.onStart()
+  sessionStorage.setItem("app_id", "refused-id")
+  const first = await waitFor(() => FakeWebSocket.latest())
+  first.hostOpen()
+  first.hostClose(4001)
+  expect(reload).toHaveBeenCalledTimes(1)
+  expect(sessionStorage.getItem("app_id")).toBeNull()
+  expect(app.contextExchanger.outdated).toBe(false)
+
+  // the reloaded page: its session is refused too, before any handshake was answered
+  app.reconnectController.close()
+  FakeWebSocket.instances = []
+  const reloaded = newApp()
+  reloaded.onStart()
+  const second = await waitFor(() => FakeWebSocket.latest())
+  second.hostOpen()
+  second.hostClose(4001)
+  expect(reload).toHaveBeenCalledTimes(1)
+  expect(reloaded.contextExchanger.outdated).toBe(true)
+})
+
+test("a session taken clears the guard: a later 4001 reloads again", async () => {
+  const reload = vi.fn()
+  vi.stubGlobal("location", { ...globalThis.location, reload, hash: "" })
+  sessionStorage.setItem("reloaded_for_4001", "1")
+
+  const app = newApp()
+  app.onStart()
+  const socket = await waitFor(() => FakeWebSocket.latest())
+  await connect(app, socket)
+  await waitFor(() => sessionStorage.getItem("reloaded_for_4001") === null)
+
+  socket.hostClose(4001)
+  expect(reload).toHaveBeenCalledTimes(1)
+})

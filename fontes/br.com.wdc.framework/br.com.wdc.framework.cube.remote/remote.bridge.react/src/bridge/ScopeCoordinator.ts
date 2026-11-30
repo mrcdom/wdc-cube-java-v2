@@ -2,7 +2,7 @@ import React from "react"
 import * as LangUtils from "../utils/LangUtils"
 import CookieConstructor from "universal-cookie"
 
-import type { BrowserScope, FormMapType, IViewFactory } from "./types"
+import { SecretValue, type BrowserScope, type FormMapType, type IViewFactory } from "./types"
 import { CAUTHED, BROWSER_VSID, ON_ALERT_OK, OUTDATED_MESSAGE } from "./constants"
 import type { ChannelCrypto } from "./ChannelCrypto"
 import { ViewScope } from "./ViewScope"
@@ -235,6 +235,11 @@ export class ScopeCoordinator {
     const oldFormMap = this.formMap
     this.formMap = {}
     this.contextExchanger.submit(oldFormMap, vsid, eventId, true)
+  }
+
+  /** A value that goes out ciphered with the key of the connection it goes on (a password). */
+  setSecretFormField(vsid: string, fieldName: string, fieldValue: string) {
+    this.setFormField(vsid, fieldName, new SecretValue(fieldValue))
   }
 
   setFormField(vsid: string, fieldName: string, fieldValue: unknown) {

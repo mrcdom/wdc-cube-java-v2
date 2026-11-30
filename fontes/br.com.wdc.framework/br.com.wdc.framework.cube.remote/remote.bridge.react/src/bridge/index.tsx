@@ -36,9 +36,9 @@ const publicApp = new (class {
     privateApp.submitSilent(vsid, eventId)
   }
 
-  /** Ciphers a sensitive value with the connection key; waits for the connection's handshake if needed. */
-  async cipher(value: string) {
-    return privateApp.dataSecurity.b64Cipher(value)
+  /** A value that goes out ciphered with the key of the connection it goes on (a password). */
+  setSecretFormField(vsid: string, fieldName: string, fieldValue: string) {
+    privateApp.setSecretFormField(vsid, fieldName, fieldValue)
   }
 
   setFormField(vsid: string, fieldName: string, fieldValue: unknown) {

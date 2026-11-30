@@ -352,6 +352,11 @@ public class ScopeCoordinator {
 
     // -- Form fields and event submission --
 
+    /** A value that goes out ciphered with the key of the connection it goes on (a password). */
+    public void setSecretFormField(String vsid, String fieldName, String fieldValue) {
+        setFormField(vsid, fieldName, new SecretValue(fieldValue));
+    }
+
     @SuppressWarnings("unchecked")
     public void setFormField(String vsid, String fieldName, Object fieldValue) {
         Map<String, Object> formData = (Map<String, Object>) formMap.computeIfAbsent(vsid, k -> new LinkedHashMap<>());

@@ -1,7 +1,10 @@
 import type { ScopeCoordinator } from "./ScopeCoordinator"
-import type { BrowserScope, FormMapType } from "./types"
+import { SecretValue, type BrowserScope, type FormMapType } from "./types"
 import { BROWSER_VSID, CAUTHED, KEEP_ALIVE_INTERVAL } from "./constants"
 import { PROTOCOL } from "./ChannelCrypto"
+
+/** Set while the page reloads because the host refused its session (4001), until a handshake is answered. */
+const RELOADED_FOR_4001 = "reloaded_for_4001"
 
 export class FlushRequestContext {
   private readonly app: ScopeCoordinator
@@ -30,6 +33,8 @@ export class FlushRequestContext {
   pendingStorage: Record<string, unknown> | null = null
   /** Incoming messages, handled one at a time, in order (the handshake answer is asynchronous). */
   private inbox: Promise<void> = Promise.resolve()
+  /** Outgoing requests, one flush at a time, in order (ciphering a secret is asynchronous). */
+  private outbox: Promise<void> = Promise.resolve()
 
   constructor(app: ScopeCoordinator) {
     this.app = app
@@ -67,7 +72,12 @@ export class FlushRequestContext {
     this.flush()
   }
 
+  /** Sends what waits, after any flush still going out: the requests go in order. */
   flush() {
+    this.outbox = this.outbox.then(() => this.flushNow()).catch(CAUTHED)
+  }
+
+  private async flushNow() {
     // NOSONAR: complexity is inherent to the WebSocket protocol handling
     const { socket, lastSentRequestId, requestCount, requestMap } = this
 
@@ -102,11 +112,18 @@ export class FlushRequestContext {
         }
       }
       requestObj.requestId = i
-      this.lastSentRequestId = i
       hasData = true
     }
 
     if (hasData || this.bootstrapPending) {
+      // secrets ciphered now, with the key of the connection they go on
+      await this.cipherSecrets(requestObj)
+      if (this.socket !== socket || !this.isReady()) {
+        return // the connection changed meanwhile: the next one's handshake flushes these again
+      }
+      if (hasData) {
+        this.lastSentRequestId = requestObj.requestId as number
+      }
       if (this.bootstrapPending) {
         this.addCurrentPath(requestObj)
       }
@@ -136,6 +153,20 @@ export class FlushRequestContext {
       form["p.path"] = path
     }
     requestObj[BROWSER_VSID] = form
+  }
+
+  /** Ciphers, in place, each secret value of the request's form data with the current connection key. */
+  private async cipherSecrets(requestObj: Record<string, unknown>) {
+    for (const value of Object.values(requestObj)) {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const form = value as Record<string, unknown>
+        for (const [name, field] of Object.entries(form)) {
+          if (field instanceof SecretValue) {
+            form[name] = await this.app.dataSecurity.b64Cipher(field.text)
+          }
+        }
+      }
+    }
   }
 
   /** The connection is open and its handshake is done. */
@@ -195,10 +226,17 @@ export class FlushRequestContext {
 
     socket.onclose = (event: CloseEvent) => {
       if (event.code === 4001) {
-        // Session rejected by the server (reload_required): discard the stored
-        // app_id before reloading — otherwise the reload reconnects with the same
-        // invalid id and enters an infinite reload loop.
+        // Session rejected by the server (reload_required): discard the stored app_id before reloading — otherwise
+        // the reload reconnects with the same invalid id. If the new page's session is refused too, before any
+        // handshake was answered, reloading again would loop: the page is out of date instead.
+        if (sessionStorage.getItem(RELOADED_FOR_4001) !== null) {
+          sessionStorage.removeItem(RELOADED_FOR_4001)
+          this.markOutdated()
+          handleDisconnect(event)
+          return
+        }
         sessionStorage.removeItem("app_id")
+        sessionStorage.setItem(RELOADED_FOR_4001, "1")
         globalThis.location.reload()
         return
       }
@@ -228,6 +266,7 @@ export class FlushRequestContext {
 
     const app = this.app
     await app.dataSecurity.completeHandshake(answer.serverKey, app.id)
+    sessionStorage.removeItem(RELOADED_FOR_4001) // the session was taken: a later 4001 may reload again
 
     let storage: Record<string, unknown> | null = null
     try {
