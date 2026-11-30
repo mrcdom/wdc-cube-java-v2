@@ -9,7 +9,6 @@ import java.util.Base64;
 import javax.crypto.Cipher;
 
 import br.com.wdc.framework.commons.http.HttpTransport;
-import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
 import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.framework.domain.security.Scram;
@@ -64,15 +63,12 @@ public class RestAuthClient {
 	}
 
 	/**
-	 * Logout — ends the session on the server.
+	 * Logout — ends the session on the server: it is revoked by its refresh token, which no longer renews it.
 	 */
 	public void logout() {
-		if (accessToken != null) {
+		if (refreshToken != null) {
 			try {
-				var writer = new JsonStreamWriter();
-				writer.beginObject();
-				writer.endObject();
-				transport.postJsonWithAuth("/api/auth/logout", writer.result(), accessToken);
+				transport.postJsonPublic("/api/auth/logout", AuthJson.refreshRequest(refreshToken));
 			} catch (Exception e) {
 				// Ignores network errors on logout
 			}
@@ -85,6 +81,27 @@ public class RestAuthClient {
 
 	public String accessToken() {
 		return accessToken;
+	}
+
+	public String refreshToken() {
+		return refreshToken;
+	}
+
+	/**
+	 * Renews the session with the refresh token, for the transport that got a 401 ({@code setSessionRenewer}).
+	 *
+	 * @return {@code true} when renewed; {@code false} when there is no session to renew or the server refused it
+	 */
+	public boolean renew() {
+		if (refreshToken == null) {
+			return false;
+		}
+		try {
+			refresh();
+			return true;
+		} catch (RuntimeException refused) {
+			return false;
+		}
 	}
 
 	public String publicKeyBase64() {

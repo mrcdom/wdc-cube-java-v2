@@ -12,8 +12,8 @@ import org.jooq.Condition;
 import org.jooq.SortField;
 import org.jooq.impl.DSL;
 
-import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.exception.NotFoundException;
 import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
@@ -125,6 +125,9 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
 
         if (projection == null) {
             projection = this.newProjection();
+            if (oldBean == null) {
+                oldBean = new Product(); // neither a projection nor the old state: the fields with a value
+            }
         }
 
         var dsl = dsl();
@@ -222,7 +225,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
 
         var product = QUERY.fetchOne(prjBean, (t, q) -> q.where(t.ID.eq(productId)));
         if (product == null) {
-            throw new BusinessException("Product not found: " + productId);
+            throw new NotFoundException("Product not found: " + productId);
         }
         if (!inTransaction) {
             ProductImageCache.put(productId, product.image());

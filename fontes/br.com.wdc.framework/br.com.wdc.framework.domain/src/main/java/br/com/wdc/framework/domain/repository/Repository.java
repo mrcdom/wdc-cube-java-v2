@@ -19,8 +19,11 @@ public interface Repository<E, C, K> extends ReadOnlyRepository<E, C, K> {
      * Updates an entity.
      *
      * @param newBean    new values
-     * @param oldBean    old values for optimistic locking (may be {@code null} to skip it)
-     * @param projection tells which fields to consider — fields that are non-null in the projection are updated
+     * @param oldBean    the values as they were read: only the fields that differ from them are written (may be
+     *                   {@code null})
+     * @param projection tells which fields to consider — fields that are non-null in the projection are updated. With
+     *                   neither a projection nor {@code oldBean}, only the fields of {@code newBean} with a value are
+     *                   written: clearing a column takes marking it in a projection
      */
     boolean update(E newBean, E oldBean, E projection);
 

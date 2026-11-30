@@ -46,7 +46,7 @@ graph TD
 | `fetch(criteria, offset, limit)` | POST | `/api/repo/{entity}/fetch` |
 | `fetchPage(criteria, page, pageSize)` | POST | `/api/repo/{entity}/fetch-page` |
 
-`fetchById` and `insertOrUpdate` are defaults of the interfaces, so they go through `fetch` and `insert`/`update`. `HttpProductRepository` also has `fetchImage(id)` → `GET /api/repo/product/{id}/image` and `updateImage(id, bytes)` → `PUT` on the same path (PNG bytes).
+`fetchById` and `insertOrUpdate` are defaults of the interfaces, so they go through `fetch` and `insert`/`update`. `HttpProductRepository` also has `fetchImage(id)` → `GET /api/repo/product/{id}/image` (`null` when the product has no image, `NotFoundException` when there is no such product) and `updateImage(id, bytes)` → `PUT` on the same path (PNG bytes).
 
 The criteria, projection and entities travel in the JSON written by the entity's codec (`ProductCodec`, ...), which the server reads back with the same codec.
 
@@ -58,6 +58,7 @@ The inverse of the server's exception mapping: an error response becomes the exc
 |--------|-----------|
 | 400 | `InvalidRequestException` |
 | 403 | `AccessDeniedException` |
+| 404 | `NotFoundException` (except in `postJsonNullable`, where it is `null`: a fetch by id of a row that is not there) |
 | 409 | `TransactionConflictException` |
 | 410 | `UnknownTransactionException` (a remote transaction this server does not know) |
 | 429 | `TooManyRequestsException`, with the wait of `retryAfter` (the cap of open remote transactions, the sign-in limits) |
@@ -66,6 +67,8 @@ The inverse of the server's exception mapping: an error response becomes the exc
 ### OkHttpTransport
 
 `HttpTransport` on OkHttp. It adds `Authorization: Bearer <token>` from the access-token supplier the authentication service registers, `X-Tx-Id` while a remote transaction is active (on every authenticated call: JSON, image reads and image writes), and `X-Client-Id` — an id per transport instance: the client context that, with the user, owns its remote transactions on the server.
+
+An authenticated call refused with 401 — the access token expired — renews the session through the renewer the authentication service registers (`setSessionRenewer`, `RestAuthClient.renew`, by the refresh token) and is repeated once with the new token; when the session cannot be renewed, the 401 rises. A call that got no response at all (a dropped connection, a timeout) is `NoResponseException`: it may or may not have been carried out.
 
 ### RestAuthenticationService and RestAuthClient
 

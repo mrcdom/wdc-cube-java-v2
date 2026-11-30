@@ -86,7 +86,9 @@ public class ProductApiController {
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
-        writer.name("id").value(product.id() != null ? product.id() : -1);
+        if (success) { // the id of the row inserted; none when nothing was
+            writer.name("id").value(product.id());
+        }
         writer.endObject();
         json(ctx, writer);
     }
@@ -113,8 +115,10 @@ public class ProductApiController {
         var access = access();
         var reader = new JsonStreamReader(ctx.body());
         var data = codec.readEntityForUpdate(reader);
-        access.checkUpdate(data.entity(), data.projection(), (row, projection) -> repo().fetchById(row.id(), projection));
-        boolean success = repo().update(data.entity(), null, data.projection());
+        // a row out of reach is answered as one that does not exist: nothing changes
+        boolean reachable = access.checkUpdate(data.entity(), data.projection(),
+                (row, projection) -> repo().fetchById(row.id(), projection));
+        boolean success = reachable && repo().update(data.entity(), null, data.projection());
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
@@ -371,7 +375,8 @@ public class ProductApiController {
                         .addParametersItem(Doc.pathId())
                         .responses(new ApiResponses()
                                 .addApiResponse("200", Doc.image())
-                                .addApiResponse("204", Doc.noContent())))
+                                .addApiResponse("204", Doc.noContent())
+                                .addApiResponse("404", Doc.notFound())))
                 .put(new Operation()
                         .addTagsItem("product").summary("Upload or replace the product image")
                         .security(Doc.BEARER)
@@ -393,15 +398,7 @@ public class ProductApiController {
             return;
         }
 
-        byte[] imageBytes;
-        try {
-            imageBytes = repo().fetchImage(id);
-        } catch (Exception e) {
-            LOG.error("Fetching product image", e);
-            ctx.status(500).contentType("application/json").result("{\"error\":\"Failed to fetch image\"}");
-            return;
-        }
-
+        var imageBytes = repo().fetchImage(id); // a product that does not exist: NotFoundException, 404
         if (imageBytes == null) {
             ctx.status(204);
             return;
@@ -422,12 +419,12 @@ public class ProductApiController {
         }
 
         byte[] imageBytes = ctx.bodyAsBytes();
-        access.checkUpdate(new Product()
+        boolean reachable = access.checkUpdate(new Product()
                 .withId(id)
                 .withImage(imageBytes), new Product()
                         .withImage(ProjectionValues.INSTANCE.bin), (row, projection) -> repo().fetchById(row.id(), projection));
         try {
-            boolean success = repo().updateImage(id, imageBytes);
+            boolean success = reachable && repo().updateImage(id, imageBytes);
             ctx.contentType("application/json").result("{\"success\":" + success + "}");
         } catch (Exception e) {
             LOG.error("Updating product image", e);

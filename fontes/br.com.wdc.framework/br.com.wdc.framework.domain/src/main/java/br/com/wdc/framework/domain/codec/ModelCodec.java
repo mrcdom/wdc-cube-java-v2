@@ -45,6 +45,7 @@ public interface ModelCodec<E, C> {
     /**
      * Computes the projection from the difference between two entities.
      * Returns a projection with fields marked (non-null) for each field that differs between newEntity and oldEntity.
+     * Without {@code oldEntity} ({@code null}), the fields of {@code newEntity} that have a value.
      */
     E computeProjection(E newEntity, E oldEntity);
 

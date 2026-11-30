@@ -88,7 +88,7 @@ public class ObservabilityTest {
         });
         observability.attach(cleanUp);
         observability.start(cleanUp);
-        app.start(0);
+        app.start("127.0.0.1", 0);
         cleanUp.push(app::stop);
         return app.port();
     }
@@ -100,7 +100,7 @@ public class ObservabilityTest {
     }
 
     private static HttpResponse<String> get(int port, String path, String authorization) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
         if (authorization != null) {
             request.header("Authorization", authorization);
         }

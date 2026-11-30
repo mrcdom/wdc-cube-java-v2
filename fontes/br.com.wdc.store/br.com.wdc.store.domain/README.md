@@ -91,7 +91,7 @@ The generic contract:
 | Method | Notes |
 |--------|-------|
 | `boolean insert(E bean)` | |
-| `boolean update(E newBean, E oldBean, E projection)` | Overloads `update(newBean)` and `update(newBean, oldBean)` |
+| `boolean update(E newBean, E oldBean, E projection)` | Overloads `update(newBean)` and `update(newBean, oldBean)`. Writes the fields marked in the projection; without one, the fields that differ from `oldBean`; without either, the fields of `newBean` with a value — clearing a column takes marking it in a projection |
 | `boolean insertOrUpdate(E newBean, E oldBean)` | Inserts when `oldBean` is `null` |
 | `int delete(C criteria)` | |
 | `int count(C criteria)` | |

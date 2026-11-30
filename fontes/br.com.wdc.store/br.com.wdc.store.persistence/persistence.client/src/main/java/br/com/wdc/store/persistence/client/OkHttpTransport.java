@@ -1,14 +1,15 @@
 package br.com.wdc.store.persistence.client;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
-import br.com.wdc.framework.domain.exception.BusinessException;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -16,15 +17,23 @@ import okhttp3.RequestBody;
 
 /**
  * {@link HttpTransport} implementation using OkHttp.
+ *
+ * <p>
+ * An authenticated call refused with 401 — its access token expired — renews the session through the
+ * {@linkplain #setSessionRenewer renewer} and is repeated once, with the new token; when the session cannot be renewed,
+ * the refusal rises. A call that sent no token is not renewed.
+ * </p>
  */
 public class OkHttpTransport implements HttpTransport {
 
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
+    private static final MediaType BINARY_MEDIA_TYPE = MediaType.parse("application/octet-stream");
 
     private final String baseUrl;
     private final OkHttpClient client;
     private final AtomicReference<Supplier<String>> accessTokenSupplier = new AtomicReference<>();
     private final AtomicReference<Supplier<String>> txIdSupplier = new AtomicReference<>();
+    private final AtomicReference<BooleanSupplier> sessionRenewer = new AtomicReference<>();
     /** Client session id (per instance = per app), sent in X-Client-Id to identify the owner of anonymous transactions. */
     private final String clientId = java.util.UUID.randomUUID().toString();
 
@@ -48,195 +57,138 @@ public class OkHttpTransport implements HttpTransport {
     }
 
     @Override
-    public String postJson(String path, String body) {
-        var requestBuilder = new Request.Builder()
-                .url(baseUrl + path)
-                .post(RequestBody.create(body, JSON_MEDIA_TYPE));
-        addAuthHeader(requestBuilder);
-        addTxHeader(requestBuilder);
-        addClientHeader(requestBuilder);
+    public void setSessionRenewer(BooleanSupplier renewer) {
+        this.sessionRenewer.set(renewer);
+    }
 
-        try (var response = client.newCall(requestBuilder.build()).execute()) {
-            var responseBody = response.body() != null ? response.body().string() : null;
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), responseBody);
-            }
-            return responseBody;
-        } catch (BusinessException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NoResponseException("POST " + path, e);
-        }
+    @Override
+    public String postJson(String path, String body) {
+        return send("POST", path, json(body), Auth.SESSION, null).text();
     }
 
     @Override
     public String postJsonNullable(String path, String body) {
-        var requestBuilder = new Request.Builder()
-                .url(baseUrl + path)
-                .post(RequestBody.create(body, JSON_MEDIA_TYPE));
-        addAuthHeader(requestBuilder);
-        addTxHeader(requestBuilder);
-        addClientHeader(requestBuilder);
-
-        try (var response = client.newCall(requestBuilder.build()).execute()) {
-            if (response.code() == 404) {
-                return null;
-            }
-            var responseBody = response.body() != null ? response.body().string() : null;
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), responseBody);
-            }
-            return responseBody;
-        } catch (BusinessException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NoResponseException("POST " + path, e);
-        }
+        var reply = send("POST", path, json(body), Auth.SESSION, null, 404);
+        return reply.status() == 404 ? null : reply.text();
     }
 
     @Override
     public String postJsonPublic(String path, String body) {
-        var request = new Request.Builder()
-                .url(baseUrl + path)
-                .post(RequestBody.create(body, JSON_MEDIA_TYPE))
-                .header("X-Client-Id", clientId)
-                .build();
-
-        try (var response = client.newCall(request).execute()) {
-            var responseBody = response.body() != null ? response.body().string() : null;
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), responseBody);
-            }
-            return responseBody;
-        } catch (BusinessException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NoResponseException("POST " + path, e);
-        }
+        return send("POST", path, json(body), Auth.NONE, null).text();
     }
 
     @Override
     public String postJsonWithAuth(String path, String body, String token) {
-        var request = new Request.Builder()
-                .url(baseUrl + path)
-                .post(RequestBody.create(body, JSON_MEDIA_TYPE))
-                .header("Authorization", "Bearer " + token)
-                .header("X-Client-Id", clientId)
-                .build();
-
-        try (var response = client.newCall(request).execute()) {
-            var responseBody = response.body() != null ? response.body().string() : null;
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), responseBody);
-            }
-            return responseBody;
-        } catch (BusinessException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NoResponseException("POST " + path, e);
-        }
+        return send("POST", path, json(body), Auth.GIVEN, token).text();
     }
 
     @Override
     public String getJson(String path) {
-        var request = new Request.Builder()
-                .url(baseUrl + path)
-                .get()
-                .header("X-Client-Id", clientId)
-                .build();
-
-        try (var response = client.newCall(request).execute()) {
-            var responseBody = response.body() != null ? response.body().string() : null;
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), responseBody);
-            }
-            return responseBody;
-        } catch (BusinessException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NoResponseException("GET " + path, e);
-        }
+        return send("GET", path, null, Auth.NONE, null).text();
     }
 
+    /** {@code null} for 204 (nothing there, such as a product without an image); a 404 rises as NotFoundException. */
     @Override
     public byte[] getBytes(String path) {
-        var requestBuilder = new Request.Builder()
-                .url(baseUrl + path)
-                .get();
-        addAuthHeader(requestBuilder);
-        addTxHeader(requestBuilder);
-        addClientHeader(requestBuilder);
-
-        try (var response = client.newCall(requestBuilder.build()).execute()) {
-            if (response.code() == 404 || response.code() == 204) {
-                return null; // NOSONAR S1168 — null means "resource not found", distinct from empty
-            }
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), null);
-            }
-            return response.body() != null ? response.body().bytes() : new byte[0];
-        } catch (BusinessException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new NoResponseException("GET " + path, e);
-        }
+        var reply = send("GET", path, null, Auth.SESSION, null, 204);
+        return reply.status() == 204 ? null : reply.body(); // NOSONAR S1168 — null means "no content", distinct from empty
     }
 
     @Override
     public boolean putBytes(String path, byte[] data) {
-        var requestBuilder = new Request.Builder()
+        var responseBody = send("PUT", path, RequestBody.create(data, BINARY_MEDIA_TYPE), Auth.SESSION, null).text();
+        if (responseBody == null || responseBody.isEmpty()) {
+            return false;
+        }
+        var reader = new JsonStreamReader(responseBody);
+        reader.beginObject();
+        boolean success = false;
+        while (reader.hasNext()) {
+            switch (reader.nextName()) {
+                case "success" -> success = Boolean.TRUE.equals(InputCoerceUtils.asBoolean(reader));
+                default -> reader.skipValue();
+            }
+        }
+        reader.endObject();
+        return success;
+    }
+
+    // -------------------------------------------------------------------------
+
+    /** How a call authenticates: the session's token (renewed on 401), a token given, or none. */
+    private enum Auth {
+        SESSION, GIVEN, NONE
+    }
+
+    private record Reply(int status, byte[] body) {
+        String text() {
+            return body != null ? new String(body, StandardCharsets.UTF_8) : null;
+        }
+    }
+
+    /**
+     * Sends the call; a status outside 2xx rises as the server's exception ({@link HttpFailure}), except the ones
+     * {@code passing} lets through. An authenticated call refused with 401 renews the session and is repeated once.
+     */
+    private Reply send(String method, String path, RequestBody body, Auth auth, String givenToken, int... passing) {
+        var token = auth == Auth.SESSION ? sessionToken() : givenToken;
+        var inSession = auth == Auth.SESSION;
+        var reply = execute(method, path, body, token, inSession);
+        if (reply.status() == 401 && inSession && token != null && renewSession()) {
+            reply = execute(method, path, body, sessionToken(), true);
+        }
+        if (reply.status() / 100 != 2 && !passes(reply.status(), passing)) {
+            throw HttpFailure.of(reply.status(), reply.text());
+        }
+        return reply;
+    }
+
+    /** One HTTP exchange; the remote transaction's id goes only on the session's calls (the repository API). */
+    private Reply execute(String method, String path, RequestBody body, String token, boolean inSession) {
+        var builder = new Request.Builder()
                 .url(baseUrl + path)
-                .put(RequestBody.create(data, MediaType.parse("application/octet-stream")));
-        addAuthHeader(requestBuilder);
-        addTxHeader(requestBuilder);
-        addClientHeader(requestBuilder);
-
-        try (var response = client.newCall(requestBuilder.build()).execute()) {
-            if (!response.isSuccessful()) {
-                throw HttpFailure.of(response.code(), null);
-            }
-            var responseBody = response.body() != null ? response.body().string() : null;
-            if (responseBody == null) return false;
-            var reader = new JsonStreamReader(responseBody);
-            reader.beginObject();
-            boolean success = false;
-            while (reader.hasNext()) {
-                switch (reader.nextName()) {
-                    case "success" -> success = Boolean.TRUE.equals(InputCoerceUtils.asBoolean(reader));
-                    default -> reader.skipValue();
-                }
-            }
-            reader.endObject();
-            return success;
-        } catch (BusinessException e) {
-            throw e;
+                .method(method, body)
+                .header("X-Client-Id", clientId);
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        var txId = inSession ? supplied(txIdSupplier) : null;
+        if (txId != null) {
+            builder.header("X-Tx-Id", txId);
+        }
+        try (var response = client.newCall(builder.build())
+                .execute()) {
+            var responseBody = response.body();
+            return new Reply(response.code(), responseBody != null ? responseBody.bytes() : null);
         } catch (IOException e) {
-            throw new NoResponseException("PUT " + path, e);
+            throw new NoResponseException(method + " " + path, e);
         }
     }
 
-    private void addAuthHeader(Request.Builder builder) {
-        var supplier = this.accessTokenSupplier.get();
-        if (supplier != null) {
-            var token = supplier.get();
-            if (token != null) {
-                builder.header("Authorization", "Bearer " + token);
+    private boolean renewSession() {
+        var renewer = sessionRenewer.get();
+        return renewer != null && renewer.getAsBoolean();
+    }
+
+    private String sessionToken() {
+        return supplied(accessTokenSupplier);
+    }
+
+    private static String supplied(AtomicReference<Supplier<String>> holder) {
+        var supplier = holder.get();
+        return supplier != null ? supplier.get() : null;
+    }
+
+    private static boolean passes(int status, int... passing) {
+        for (var each : passing) {
+            if (each == status) {
+                return true;
             }
         }
+        return false;
     }
 
-    private void addTxHeader(Request.Builder builder) {
-        var supplier = this.txIdSupplier.get();
-        if (supplier != null) {
-            var txId = supplier.get();
-            if (txId != null) {
-                builder.header("X-Tx-Id", txId);
-            }
-        }
+    private static RequestBody json(String body) {
+        return RequestBody.create(body, JSON_MEDIA_TYPE);
     }
-
-    private void addClientHeader(Request.Builder builder) {
-        builder.header("X-Client-Id", clientId);
-    }
-
 }

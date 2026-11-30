@@ -57,6 +57,9 @@ public class UserCodec implements ModelCodec<User, UserCriteria> {
 
 	@Override
 	public User computeProjection(User newEntity, User oldEntity) {
+		if (oldEntity == null) {
+			oldEntity = new User(); // the fields with a value
+		}
 		var pv = ProjectionValues.INSTANCE;
 		var projection = new User();
 		if (!java.util.Objects.equals(newEntity.userName(), oldEntity.userName())) projection.withUserName(pv.str);

@@ -1,5 +1,6 @@
 package br.com.wdc.framework.commons.http;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -24,6 +25,15 @@ public interface HttpTransport {
 	 */
 	default void setTransactionIdSupplier(Supplier<String> txIdSupplier) {
 		// default no-op for transports that do not support remote transactions
+	}
+
+	/**
+	 * Sets what renews the session when an authenticated call is refused with 401 — its access token expired. It
+	 * returns {@code true} when the session was renewed: the transport then repeats the call once, with the access token
+	 * the supplier gives now. {@code false}: the refusal rises.
+	 */
+	default void setSessionRenewer(BooleanSupplier renewer) {
+		// default no-op for transports that handle an expired session some other way
 	}
 
 	/**
@@ -56,7 +66,7 @@ public interface HttpTransport {
 	String getJson(String path);
 
 	/**
-	 * GET bytes with authentication. Returns null for 404/204.
+	 * GET bytes with authentication. Returns null for 204 (nothing there); a 404 rises like the other errors.
 	 */
 	byte[] getBytes(String path);
 

@@ -209,7 +209,7 @@ WDC Store keeps this helper in `SecurityEnforcer.requireAuthenticated()`.
 | fetch, fetch-page, fetch by id | `var plan = access.prepareRead(criteria);` before the repository, then `plan.apply(rows)` on what it returns |
 | count | `access.restrictCount(criteria);` |
 | insert | `access.checkCreate(entity);` |
-| update | `access.checkUpdate(entity, changes, (row, projection) -> repo.fetchById(row.id(), projection));` |
+| update | `if (access.checkUpdate(entity, changes, (row, projection) -> repo.fetchById(row.id(), projection))) { repo.update(...); }` — `false` when the row does not exist or no grant reaches it: both answer "nothing updated", so a refusal does not tell a row out of reach is there |
 | delete | `access.restrictDelete(criteria);` |
 
 ```java

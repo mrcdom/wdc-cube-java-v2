@@ -2,6 +2,7 @@ package br.com.wdc.store.persistence.rest;
 
 import br.com.wdc.framework.domain.exception.AccessDeniedException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.exception.NotFoundException;
 import br.com.wdc.framework.domain.exception.TransactionConflictException;
 import br.com.wdc.framework.domain.exception.TooManyRequestsException;
 import br.com.wdc.framework.domain.security.AuthenticationService;
@@ -53,6 +54,12 @@ public final class RepositoryApiRoutes {
         // Exception handler for AccessDeniedException
         config.routes.exception(AccessDeniedException.class, (e, ctx) -> {
             ctx.status(403);
+            ctx.json(java.util.Map.of("error", e.getMessage()));
+        });
+
+        // What was asked for does not exist (e.g. the image of a product that does not exist) → 404
+        config.routes.exception(NotFoundException.class, (e, ctx) -> {
+            ctx.status(404);
             ctx.json(java.util.Map.of("error", e.getMessage()));
         });
 

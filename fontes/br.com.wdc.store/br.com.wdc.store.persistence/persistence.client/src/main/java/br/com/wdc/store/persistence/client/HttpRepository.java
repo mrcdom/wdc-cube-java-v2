@@ -51,14 +51,8 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
 
     @Override
     public boolean update(E newEntity, E oldEntity, E projection) {
-        E effectiveProjection;
-        if (projection != null) {
-            effectiveProjection = projection;
-        } else if (oldEntity != null) {
-            effectiveProjection = codec().computeProjection(newEntity, oldEntity);
-        } else {
-            effectiveProjection = newProjection();
-        }
+        // without a projection: the fields that differ from the old state or, without it, the fields with a value
+        var effectiveProjection = projection != null ? projection : codec().computeProjection(newEntity, oldEntity);
 
         var writer = new JsonStreamWriter();
         codec().writeEntityProjected(writer, newEntity, effectiveProjection);

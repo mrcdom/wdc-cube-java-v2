@@ -107,6 +107,20 @@ public abstract class AbstractUserRepositoryTest {
 		assertEquals("New User", fetched.name());
 	}
 
+	/** A user written without roles is a customer. */
+	@Test
+	public void insert_withoutRoles_isACustomer() {
+		var user = new User()
+				.withUserName("noroles")
+				.withPassword("secret")
+				.withName("No Roles");
+
+		assertTrue(repo().insert(user));
+
+		assertEquals("CUSTOMER", repo().fetchById(user.id(), null)
+				.roles());
+	}
+
 	// :: update
 
 	@Test

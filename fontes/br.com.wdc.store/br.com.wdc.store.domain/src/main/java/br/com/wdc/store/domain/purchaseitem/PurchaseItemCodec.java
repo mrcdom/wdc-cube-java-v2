@@ -73,6 +73,9 @@ public class PurchaseItemCodec implements ModelCodec<PurchaseItem, PurchaseItemC
 
 	@Override
 	public PurchaseItem computeProjection(PurchaseItem newEntity, PurchaseItem oldEntity) {
+		if (oldEntity == null) {
+			oldEntity = new PurchaseItem(); // the fields with a value
+		}
 		var pv = ProjectionValues.INSTANCE;
 		var projection = new PurchaseItem();
 		if (!java.util.Objects.equals(newEntity.amount(), oldEntity.amount())) projection.withAmount(pv.i32);

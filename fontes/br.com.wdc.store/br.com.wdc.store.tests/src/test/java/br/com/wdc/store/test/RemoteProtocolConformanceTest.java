@@ -89,7 +89,7 @@ public class RemoteProtocolConformanceTest {
         StoreApplicationImpl.initialize(security, registry);
         var module = new RemoteHostModule<>(security, registry, new String[0]);
         module.start(CLEAN_UP);
-        javalin = Javalin.create(module::configure).start(0);
+        javalin = Javalin.create(module::configure).start("127.0.0.1", 0);
     }
 
     @AfterClass
@@ -103,7 +103,7 @@ public class RemoteProtocolConformanceTest {
     @Test
     public void run() throws Exception {
         var spec = JsonParser.parseString(Files.readString(fixture)).getAsJsonObject();
-        var base = "http://localhost:" + javalin.port();
+        var base = "http://127.0.0.1:" + javalin.port();
         var http = HttpClient.newHttpClient();
 
         var init = http.send(HttpRequest.newBuilder(URI.create(base + "/api/session/init")).build(),

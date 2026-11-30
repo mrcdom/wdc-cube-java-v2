@@ -7,7 +7,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExternalResource;
 
-import br.com.wdc.framework.domain.exception.BusinessException;
+import br.com.wdc.framework.domain.exception.NotFoundException;
 import br.com.wdc.store.scripts.sgbd.DBReset;
 import br.com.wdc.store.test.util.ResetDatabaseRule;
 import br.com.wdc.store.test.util.TestEnvironment;
@@ -39,10 +39,8 @@ public class FetchByIdEndpointTest {
 
 	@Test
 	public void getById_nonExistent_answers404() {
-		var e = assertThrows(BusinessException.class,
-				() -> env.transport().getJson("/api/repo/product/" + Long.MAX_VALUE));
-
-		assertTrue("a nonexistent key must be 404: " + e.getMessage(), e.getMessage().startsWith("HTTP 404"));
+		// a 404 comes back as NotFoundException
+		assertThrows(NotFoundException.class, () -> env.transport().getJson("/api/repo/product/" + Long.MAX_VALUE));
 	}
 
 	@Test

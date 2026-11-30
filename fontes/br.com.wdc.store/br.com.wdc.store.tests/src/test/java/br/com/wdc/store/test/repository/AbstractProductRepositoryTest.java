@@ -8,6 +8,7 @@ import org.junit.Test;
 
 import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.exception.NotFoundException;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.store.domain.product.Product;
 import br.com.wdc.store.domain.product.ProductCriteria;
@@ -146,6 +147,29 @@ public abstract class AbstractProductRepositoryTest {
 	}
 
 	// :: update
+
+	/**
+	 * Without a projection nor the old state, only the fields with a value are written: a product read with a narrow
+	 * projection, changed and saved, keeps the fields it did not read.
+	 */
+	@Test
+	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
+		var before = repo().fetchById(DBReset.FLASH_DRIVE_2GB_ID, null);
+
+		assertTrue(repo().update(new Product()
+				.withId(DBReset.FLASH_DRIVE_2GB_ID)
+				.withName("Renamed")));
+
+		var after = repo().fetchById(DBReset.FLASH_DRIVE_2GB_ID, null);
+		assertEquals("Renamed", after.name());
+		assertEquals("the price is kept", before.price(), after.price());
+		assertEquals("the description is kept", before.description(), after.description());
+		assertArrayEquals("the image is kept", repoImage(before.id()), repoImage(after.id()));
+	}
+
+	private byte[] repoImage(Long id) {
+		return repo().fetchImage(id);
+	}
 
 	@Test
 	public void update_existingProduct() {
@@ -446,5 +470,12 @@ public abstract class AbstractProductRepositoryTest {
 				.withOrderBy(ProductCriteria.OrderBy.NEWEST_FIRST)).stream().map(Product::id).toList();
 
 		assertEquals(oldest.reversed(), newest);
+	}
+
+	// :: image
+
+	@Test
+	public void fetchImage_ofAProductThatDoesNotExist_isNotFound() {
+		assertThrows(NotFoundException.class, () -> repo().fetchImage(Long.MAX_VALUE));
 	}
 }

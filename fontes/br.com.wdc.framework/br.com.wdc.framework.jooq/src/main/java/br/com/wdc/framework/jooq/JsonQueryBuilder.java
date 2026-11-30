@@ -455,7 +455,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
 
         this.fieldSetterMap.put(fn, (bean, reader) -> {
             if (reader.peek() == JsonToken.STRING) {
-                setter.accept(bean, parseLdt(reader.nextString()));
+                setter.accept(bean, parseTimestamp(reader.nextString()));
             } else {
                 reader.skipValue();
             }
@@ -471,14 +471,27 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         return value != null ? value.withOffsetSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime() : null;
     }
 
-    private static OffsetDateTime parseLdt(String s) {
-        try {
-            return OffsetDateTime.parse(s);
-        } catch (java.time.format.DateTimeParseException ex) {
-            // H2 format: "2024-01-15 10:30:00" or "2024-01-15 10:30:00.123456"
-            var ldt = java.time.LocalDateTime.parse(s.replace(' ', 'T'));
-            return ldt.atOffset(java.time.ZoneOffset.UTC);
+    /**
+     * A timestamp of the database's JSON: with a zone ({@code Z}, or an offset after the time), as it is; without one —
+     * a {@code TIMESTAMP} column, the common case — as UTC. The zone is looked for before parsing, so the common case
+     * costs no exception.
+     */
+    static OffsetDateTime parseTimestamp(String s) {
+        var text = s.replace(' ', 'T'); // H2: "2024-01-15 10:30:00" or "2024-01-15 10:30:00.123456"
+        if (hasZone(text)) {
+            return OffsetDateTime.parse(text);
         }
+        return java.time.LocalDateTime.parse(text)
+                .atOffset(java.time.ZoneOffset.UTC);
+    }
+
+    /** Whether an ISO date-time ends in a zone: {@code Z}, or {@code +}/{@code -} after the date's part. */
+    private static boolean hasZone(String text) {
+        if (text.endsWith("Z") || text.endsWith("z")) {
+            return true;
+        }
+        var time = text.indexOf('T');
+        return time >= 0 && (text.indexOf('+', time) >= 0 || text.indexOf('-', time) >= 0);
     }
 
     /** Double field (DOUBLE PRECISION / NUMERIC). */
