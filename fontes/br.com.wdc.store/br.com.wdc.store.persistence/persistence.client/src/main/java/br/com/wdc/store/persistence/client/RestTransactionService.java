@@ -1,5 +1,6 @@
 package br.com.wdc.store.persistence.client;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -32,6 +33,19 @@ import br.com.wdc.framework.domain.transaction.TransactionSystemException;
  * {@link #afterCommit} stores the task in the current remote transaction; it runs after the remote commit answered
  * successfully, with no remote transaction current.
  * </p>
+ *
+ * <p>
+ * <b>A participant that fails dooms the transaction</b>, even if its caller catches the exception and carries on: the
+ * owner rolls back and throws {@link TransactionSystemException} instead of returning the block's result. Only an
+ * explicit {@code setRollbackOnly} rolls back without throwing. Same as the local transaction
+ * ({@code TransactionServiceImpl}).
+ * </p>
+ *
+ * <p>
+ * <b>A commit whose response is lost</b> ({@link NoResponseException}) may have committed: the client asks the server
+ * ({@code GET /api/tx/status}). Committed is a success, {@code afterCommit} tasks included; still open is rolled back
+ * and fails; anything else fails. An error the server answered is final.
+ * </p>
  */
 public final class RestTransactionService implements TransactionService {
 
@@ -47,6 +61,7 @@ public final class RestTransactionService implements TransactionService {
      */
     private static final ThreadLocal<TxState> CURRENT = new ThreadLocal<>();
     private static final TransactionContext NO_TX = new NoTxContext();
+    private static final String PARTICIPANT_FAILED = "The transaction was rolled back: a call inside it failed.";
 
     private final HttpTransport transport;
 
@@ -70,7 +85,7 @@ public final class RestTransactionService implements TransactionService {
     public <T> T requiredCall(Function<TransactionContext, T> work) {
         var existing = CURRENT.get();
         if (existing != null) {
-            return work.apply(existing); // already in a remote transaction: participate
+            return participate(existing, work); // already in a remote transaction
         }
         return runInNewTx(work);
     }
@@ -110,7 +125,7 @@ public final class RestTransactionService implements TransactionService {
         if (state == null) {
             throw new TransactionRequiredException("mandatory: no active remote transaction");
         }
-        return work.apply(state);
+        return participate(state, work);
     }
 
     // :: SUPPORTS
@@ -123,7 +138,7 @@ public final class RestTransactionService implements TransactionService {
     @Override
     public <T> T supportsCall(Function<TransactionContext, T> work) {
         var state = CURRENT.get();
-        return work.apply(state != null ? state : NO_TX);
+        return state != null ? participate(state, work) : work.apply(NO_TX);
     }
 
     // :: NOT_SUPPORTED
@@ -177,6 +192,16 @@ public final class RestTransactionService implements TransactionService {
 
     // -------------------------------------------------------------------------
 
+    /** Runs a block that joined the current transaction: if it fails, the transaction is doomed. */
+    private static <T> T participate(TxState state, Function<TransactionContext, T> work) {
+        try {
+            return work.apply(state);
+        } catch (RuntimeException | Error e) {
+            state.failed = true;
+            throw e;
+        }
+    }
+
     private <T> T runInNewTx(Function<TransactionContext, T> work) {
         var state = new TxState(remoteBegin());
         CURRENT.set(state);
@@ -184,20 +209,62 @@ public final class RestTransactionService implements TransactionService {
         List<Runnable> afterCommit = List.of();
         try {
             result = work.apply(state);
-            if (state.rollbackOnly) {
+            if (state.isRollbackOnly()) {
                 remoteRollback();
             } else {
-                remoteCommit();
+                commit();
                 afterCommit = state.afterCommit.drain();
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             remoteRollbackQuietly();
             throw e;
         } finally {
             CURRENT.remove();
         }
+        if (state.failed) {
+            // a participant failed and the block carried on: it was rolled back, so the result is not a success
+            throw new TransactionSystemException(PARTICIPANT_FAILED);
+        }
         AfterCommitTasks.runAll(afterCommit);
         return result;
+    }
+
+    /**
+     * The remote commit. When its response is lost, the server tells whether it committed: committed is a success;
+     * otherwise the original failure stands (and the caller rolls back what may still be open).
+     */
+    private void commit() {
+        try {
+            remoteCommit();
+        } catch (NoResponseException lost) {
+            if (!"committed".equals(remoteStatusQuietly())) {
+                throw lost;
+            }
+        }
+    }
+
+    /** The server's state of the current transaction ({@code open}, {@code committed}, ...); {@code null} with no answer. */
+    private String remoteStatusQuietly() {
+        try {
+            var bytes = transport.getBytes("/api/tx/status"); // authenticated, and carries X-Tx-Id
+            if (bytes == null) {
+                return null;
+            }
+            var reader = new JsonStreamReader(new String(bytes, StandardCharsets.UTF_8));
+            reader.beginObject();
+            String status = null;
+            while (reader.hasNext()) {
+                if ("status".equals(reader.nextName())) {
+                    status = reader.nextString();
+                } else {
+                    reader.skipValue();
+                }
+            }
+            reader.endObject();
+            return status;
+        } catch (RuntimeException noAnswer) {
+            return null;
+        }
     }
 
     private String remoteBegin() {
@@ -247,7 +314,10 @@ public final class RestTransactionService implements TransactionService {
     private static final class TxState implements TransactionContext {
         final String txId;
         final AfterCommitTasks afterCommit = new AfterCommitTasks();
+        /** Rollback requested: rolled back without throwing. */
         boolean rollbackOnly;
+        /** Doomed by a participant that failed: rolled back, and the owner throws. */
+        boolean failed;
 
         TxState(String txId) {
             this.txId = txId;
@@ -260,7 +330,7 @@ public final class RestTransactionService implements TransactionService {
 
         @Override
         public boolean isRollbackOnly() {
-            return rollbackOnly;
+            return rollbackOnly || failed;
         }
 
         @Override

@@ -30,12 +30,12 @@ public class ProductApiController {
         config.routes.post(insertPath(prefix), RepositoryApiRoutes.transactional(ctrl::insert));
         config.routes.post(updatePath(prefix), RepositoryApiRoutes.transactional(ctrl::update));
         config.routes.post(deletePath(prefix), RepositoryApiRoutes.transactional(ctrl::delete));
-        config.routes.post(countPath(prefix), ctrl::count);
-        config.routes.post(fetchPath(prefix), ctrl::fetch);
-        config.routes.post(fetchPagePath(prefix), ctrl::fetchPage);
-        config.routes.post(fetchByIdPostPath(prefix), ctrl::fetchByIdPost);
-        config.routes.get(fetchByIdPath(prefix), ctrl::fetchById);
-        config.routes.get(imagePath(prefix), ctrl::fetchImage);
+        config.routes.post(countPath(prefix), RepositoryApiRoutes.reading(ctrl::count));
+        config.routes.post(fetchPath(prefix), RepositoryApiRoutes.reading(ctrl::fetch));
+        config.routes.post(fetchPagePath(prefix), RepositoryApiRoutes.reading(ctrl::fetchPage));
+        config.routes.post(fetchByIdPostPath(prefix), RepositoryApiRoutes.reading(ctrl::fetchByIdPost));
+        config.routes.get(fetchByIdPath(prefix), RepositoryApiRoutes.reading(ctrl::fetchById));
+        config.routes.get(imagePath(prefix), RepositoryApiRoutes.reading(ctrl::fetchImage));
         config.routes.put(imagePath(prefix), RepositoryApiRoutes.transactional(ctrl::updateImage));
     }
 

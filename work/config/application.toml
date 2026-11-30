@@ -65,6 +65,7 @@ pool.minIdle = 20
 # remoteTransaction.outcomeRetentionSeconds = 300 # commit/rollback idempotency window
 # remoteTransaction.maxOpen = 128                 # global cap on open txs (protects the pool)
 # remoteTransaction.maxOpenPerOwner = 16          # per-owner cap
+# remoteTransaction.reapIntervalSeconds = 15      # how often the reaper sweeps abandoned txs
 
 [server]
 # HTTP port

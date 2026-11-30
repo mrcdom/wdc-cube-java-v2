@@ -92,9 +92,13 @@ public class BusinessContext {
             // Remote transaction coordinator (REST server): client-driven transactions over HTTP,
             // bound to this module's DataSource. It lives in the host (composition root), not in the shared bootstrap
             // — only the REST server needs it (local views/tests do not).
-            RemoteTransactions.COORDINATOR.set(new RemoteTransactionCoordinatorImpl(() -> dataSource,
-                    RemoteTransactionOptions.fromConfig(config, dbPrefix)));
+            var coordinator = new RemoteTransactionCoordinatorImpl(() -> dataSource,
+                    RemoteTransactionOptions.fromConfig(config, dbPrefix));
+            RemoteTransactions.COORDINATOR.set(coordinator);
             cleanUp.push(() -> RemoteTransactions.COORDINATOR.set(null));
+            // sweeps the transactions clients abandoned, also when no one opens another
+            var reaper = coordinator.startReaper(scheduledExecutor);
+            cleanUp.push(reaper::close);
 
             var jwtSecret = StoreConfig.getJwtSecret();
             this.peers = config.getList("cluster.peers");

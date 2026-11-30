@@ -95,7 +95,7 @@ The tokens are kept in the secure view of the `ClientStorage` it receives (`stor
 
 ### RestTransactionService
 
-`TransactionService` for the client side: `required(...)` opens a remote transaction (`POST /api/tx/begin` → `txId`), the transport sends the `txId` in `X-Tx-Id` on every repository call of the block — which join the same physical transaction on the server — and it ends with `/api/tx/commit` or `/api/tx/rollback`. That makes several REST writes atomic. A nested `required` joins the active transaction. Details: [docs/data-layer.md → Client-Driven Remote Transactions](../../../../docs/data-layer.md#client-driven-remote-transactions-over-rest).
+`TransactionService` for the client side: `required(...)` opens a remote transaction (`POST /api/tx/begin` → `txId`), the transport sends the `txId` in `X-Tx-Id` on every repository call of the block — which join the same physical transaction on the server — and it ends with `/api/tx/commit` or `/api/tx/rollback`. That makes several REST writes atomic. A nested `required` joins the active transaction; if a block that joined it fails, the transaction is doomed even when its caller catches the exception — the owner rolls back and throws `TransactionSystemException`. A commit whose response was lost (`NoResponseException`: the transport got no response) is checked with `GET /api/tx/status`: committed counts as a success. Details: [docs/data-layer.md → Client-Driven Remote Transactions](../../../../docs/data-layer.md#client-driven-remote-transactions-over-rest).
 
 ### RestRepositoryBootstrap
 

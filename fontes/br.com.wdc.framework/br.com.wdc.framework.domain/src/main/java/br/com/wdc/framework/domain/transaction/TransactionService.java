@@ -16,6 +16,15 @@ import java.util.function.Function;
  * </ul>
  *
  * <p>
+ * <b>A participant that fails dooms the transaction.</b> If a block that joined the current transaction
+ * ({@code required}, {@code mandatory}, {@code supports}) throws, the transaction is rolled back even if the caller
+ * catches the exception and carries on, and whoever opened it gets {@link TransactionSystemException} instead of the
+ * result: the use case does not report as done a write that was undone. Only an explicit
+ * {@link TransactionContext#setRollbackOnly()} rolls back without throwing; {@link TransactionContext#isRollbackOnly()}
+ * is {@code true} in both cases.
+ * </p>
+ *
+ * <p>
  * Each propagation attribute comes in two forms, with <b>distinct names</b> to avoid overload ambiguity between void
  * lambdas and value-returning lambdas:
  * </p>

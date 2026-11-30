@@ -881,6 +881,8 @@ The propagation attributes mirror EJB (each with a `void` form and a value-retur
 | `notSupported` | Suspends the active one and runs without a transaction |
 | `never` | Forbids an active transaction (otherwise `TransactionNotAllowedException`) |
 
+**A participant that fails dooms the transaction.** If a block that joined the current transaction (`required`, `mandatory`, `supports`) throws, the transaction rolls back even when its caller catches the exception and carries on — and whoever opened it gets `TransactionSystemException` instead of the result. Returning the result would report as done a write that was undone. Only `setRollbackOnly()` rolls back without throwing; `isRollbackOnly()` is `true` in both cases. The three implementations behave the same: `TransactionServiceImpl`, the server's remote coordinator (the commit of a doomed transaction is refused) and the client's `RestTransactionService`.
+
 ### The engine — `TransactionScope` (dual mode)
 
 The implementation (`framework.persistence`) is a *frame* bound to the thread (`ThreadLocal`) that operates in two modes, decided at runtime:
@@ -904,7 +906,7 @@ The result: wrapping an operation in `required(...)` makes atomic every query th
 The boundary sits in the **write use cases**, not in the repositories:
 
 - **Presentation** (the presenters, in any host): every write is a [resource call](#resource-calls--actions-on-a-resource-as-objects) whose base, `ResourceWrite`, opens the transaction in its `run()`. Completing the purchase (`PurchaseCreate`, run by `CartManager.commit`) wraps the `insert` of the purchase+items. The transaction is the module's: `TransactionServiceImpl` where the presenters run on the server, `RestTransactionService` in teavm.web, where the presenters run in the browser over HTTP repositories — so the purchase is atomic in both.
-- **REST flow** (`persistence.rest`): a `RepositoryApiRoutes.transactional(...)` decorator wraps the write handlers (`insert`/`update`/`delete`) when the routes are registered, preserving the original exception type so that Javalin's *exception mappers* keep working. This decorator has **two behaviors**: without `X-Tx-Id`, it opens an isolated transaction per request (the case above); with `X-Tx-Id`, it joins a client-driven remote transaction (next section).
+- **REST flow** (`persistence.rest`): a `RepositoryApiRoutes.transactional(...)` decorator wraps the write handlers (`insert`/`update`/`delete`) when the routes are registered, preserving the original exception type so that Javalin's *exception mappers* keep working. This decorator has **two behaviors**: without `X-Tx-Id`, it opens an isolated transaction per request (the case above); with `X-Tx-Id`, it joins a client-driven remote transaction (next section). The read handlers get `RepositoryApiRoutes.reading(...)`, which only does the second: with `X-Tx-Id` the read runs in the remote transaction, without it as it is.
 
 ### Configuration and neutrality
 
@@ -941,6 +943,8 @@ On the client, `StoreTransactions.BEAN` resolves to `RestTransactionService` (an
 2. propagates the `txId` in the **`X-Tx-Id`** header on every repository call in the block (via `HttpTransport.setTransactionIdSupplier`) — the server joins them into the same physical transaction;
 3. on normal return does `POST /api/tx/commit`; on exception (or after `setRollbackOnly`), `POST /api/tx/rollback`.
 
+A commit whose response was lost — the transport got none (`NoResponseException`), a dropped connection, a timeout — may have committed. The client asks the server (`GET /api/tx/status`): `committed` is a success, `afterCommit` tasks included; `open` is rolled back and the block fails; anything else fails. Without that, the application would believe nothing was written, and the user would buy again. An error the server answered is final.
+
 The propagation matrix (`requiresNew`, `mandatory`, `supports`, `notSupported`, `never`) mirrors the in-process implementation — single-threaded, like the server coordinator.
 
 ### The server — `RemoteTransactionCoordinator`
@@ -953,7 +957,7 @@ On the server side, `TxApiController` exposes `/api/tx/{begin,commit,rollback}`,
 | `resume` / `suspend` | binds/unbinds the tx on the thread serving each request |
 | `commit` / `rollback` | finish it and remove it from the registry |
 
-The link to the writes is the `transactional` decorator mentioned above: when the request carries `X-Tx-Id`, it `resume`s the remote tx, runs the handler and `suspend`s — **without committing** (the boundary belongs to the client). Without `X-Tx-Id`, it falls into the case of the previous section (isolated tx per request).
+The link to the requests is the pair of decorators mentioned above: when the request carries `X-Tx-Id`, `transactional` (writes) or `reading` (reads) `resume`s the remote tx, runs the handler as a participant and `suspend`s — **without committing** (the boundary belongs to the client). Reads join it too: they see the transaction's own writes, and on a database that locks reads they do not wait on the transaction's own locks. A request that fails halfway dooms the transaction — the purchase was written, its item was not — and the client's commit then rolls back and gets `409`, instead of confirming what the request left behind. Without `X-Tx-Id`, a write falls into the case of the previous section (isolated tx per request). On a server without a coordinator, `X-Tx-Id` is refused (`400`): the client believes it is in a transaction, and the request would run outside it.
 
 ```
 client (RestTransactionService)           server (TxApiController + coordinator)
@@ -977,11 +981,11 @@ The `RemoteTransactions.COORDINATOR` holder lives in `persistence.rest` (server 
 - **Atomicity guard:** if a write arrives **without** `X-Tx-Id` but the owner **has an open remote transaction** (`hasOpenTransactionForOwner`, O(1) index), the `transactional` decorator **rejects** it (`409 Conflict`, via `TransactionConflictException`) instead of autocommitting an orphan write outside the transaction — a server-side defense against the client failing to propagate the header.
 - **Caps (pool protection):** a **global** and a **per-owner** cap on open transactions at `begin` (each one holds a connection); exceeding them → `429`. This keeps one client from monopolizing/exhausting the pool.
 - **Unknown txs:** a call with a `txId` this server does not know — never begun here, ended, reaped, or held by another instance of the backend — gets `410 Gone` (`UnknownTransactionException`). With several instances, a client keeps its transaction's calls on one instance by routing on `X-Client-Id` ([running-several-instances.md](running-several-instances.md)).
-- **Abandoned txs:** each `txId` holds a live connection/transaction until the end. A *reaper* rolls back and removes by **idleness** (60s) **or** by **absolute lifetime** (10 min — stops the client that "pings" to never expire), with a lazy sweep on `begin`.
-- **Idempotency:** `commit`/`rollback` remember the outcome for a retention window — a retry (previous response lost) with the same outcome is a successful no-op; the opposite conflicts (`409`). `GET /api/tx/status` (`open`/`committed`/`rolledback`/`unknown`) disambiguates.
-- **Concurrency:** a tx is single-threaded; concurrent use of the same `txId` is rejected — the client must serialize a transaction's requests.
+- **Abandoned txs:** each `txId` holds a live connection/transaction until the end. A *reaper* rolls back and removes by **idleness** (60s) **or** by **absolute lifetime** (10 min — stops the client that "pings" to never expire). It sweeps on every `begin` and periodically (15s), on the backend's scheduled executor (`startReaper`): a quiet server does not keep an abandoned transaction — its connection and its row locks — until someone opens another.
+- **Idempotency:** `commit`/`rollback` remember the outcome for a retention window — a retry (previous response lost) with the same outcome is a successful no-op; the opposite conflicts (`409`). `GET /api/tx/status` (`open`/`committed`/`rolledback`/`unknown`) disambiguates. Without `X-Tx-Id`, `commit`/`rollback`/`status` are malformed (`400`).
+- **Concurrency:** a tx is single-threaded; concurrent use of the same `txId` is rejected (`409`) — the client must serialize a transaction's requests. Nor is a transaction finished under a request that is using it (a slow write the client gave up on): a commit then is refused (`409`), and a rollback counts at once — no other request joins — but closes the connection only when that request is done, not under its running statement.
 - **Observability:** the coordinator exposes `stats()` (gauges of open txs/owners + cumulative counters) and logs reaper runs/rejections.
-- **Configuration:** timeouts (idle/lifetime), outcome retention and caps come from `application.toml` (`[database]` → `remoteTransaction.*`, in seconds), via `RemoteTransactionOptions.fromConfig`; when absent → the coordinator's defaults.
+- **Configuration:** timeouts (idle/lifetime), outcome retention, caps and the sweep interval come from `application.toml` (`[database]` → `remoteTransaction.*`, in seconds), via `RemoteTransactionOptions.fromConfig`; when absent → the coordinator's defaults.
 
 > **In-depth design:** who owns a transaction, how that identifier is generated with uniqueness (local strategy vs. server-issued), the trust model against forged ids and the **ownership per client context (tab)** are in [Remote Transaction — Client Identity and Transaction Ownership](remote-transaction-identity-and-ownership.md).
 
