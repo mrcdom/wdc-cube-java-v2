@@ -1,5 +1,6 @@
 package br.com.wdc.framework.cube.remote.bridge.teavm;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -272,8 +273,14 @@ public class ScopeCoordinator {
 
     // -- Scope application --
 
+    /**
+     * Applies the scopes the host sent. A view is created when its scope first arrives — which may be in a later
+     * message than the one where its parent started pointing at it ({@code "contentViewId"}): the parent, drawn then
+     * without it, is drawn again once the view exists.
+     */
     @SuppressWarnings("unchecked")
     public void applyScopes(List<?> scopeList) {
+        List<String> created = null;
         for (int i = 0, len = scopeList.size(); i < len; i++) {
             var item = scopeList.get(i);
             if (item instanceof Map<?, ?> scopeMap) {
@@ -282,17 +289,45 @@ public class ScopeCoordinator {
                 if (vsidObj instanceof String vsid) {
                     ViewScope viewScope = viewMap.computeIfAbsent(vsid, ViewScope::new);
 
-                    ensureViewInstance(vsid);
+                    if (ensureViewInstance(vsid)) {
+                        if (created == null) {
+                            created = new ArrayList<>();
+                        }
+                        created.add(vsid);
+                    }
 
                     viewScope.setValues(map);
                 }
             }
         }
+        if (created != null) {
+            redrawReferrers(created);
+        }
     }
 
-    private void ensureViewInstance(String vsid) {
+    /** Draws again each view whose scope points at one of the views just created ({@code "<field>ViewId(s)"}). */
+    private void redrawReferrers(List<String> created) {
+        for (var scope : viewMap.values()) {
+            if (created.contains(scope.getVsid())) {
+                continue; // drawn with its own values
+            }
+            for (var entry : scope.getValues().entrySet()) {
+                var key = entry.getKey();
+                var value = entry.getValue();
+                boolean refers = key.endsWith("ViewId") && value instanceof String id && created.contains(id)
+                        || key.endsWith("ViewIds") && value instanceof List<?> ids && ids.stream().anyMatch(created::contains);
+                if (refers) {
+                    scope.forceUpdate();
+                    break;
+                }
+            }
+        }
+    }
+
+    /** @return whether the view was created now */
+    private boolean ensureViewInstance(String vsid) {
         if (viewInstanceMap.containsKey(vsid))
-            return;
+            return false;
 
         int colonIdx = vsid.indexOf(':');
         String viewId = colonIdx > 0 ? vsid.substring(0, colonIdx) : vsid;
@@ -300,7 +335,7 @@ public class ScopeCoordinator {
         var factory = viewFactoryMap.get(viewId);
         if (factory == null) {
             Console.warn("No view factory for viewId: " + viewId);
-            return;
+            return false;
         }
 
         var view = factory.apply(vsid);
@@ -312,6 +347,7 @@ public class ScopeCoordinator {
         }
 
         viewGarbageCollector.mount(vsid);
+        return true;
     }
 
     // -- Form fields and event submission --
