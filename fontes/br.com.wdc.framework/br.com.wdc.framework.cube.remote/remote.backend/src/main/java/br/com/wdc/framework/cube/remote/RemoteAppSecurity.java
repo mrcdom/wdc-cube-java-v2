@@ -49,6 +49,20 @@ public final class RemoteAppSecurity {
      *
      * @throws IllegalStateException if it is not set
      */
+    /** How many characters of a session id go to the logs. */
+    static final int LOG_NAME_LENGTH = 8;
+
+    /**
+     * A session id as it goes to the logs: its first characters, enough to tell sessions apart. The whole id opens the
+     * session — whoever reads it from a log could open a socket to it and take it.
+     */
+    public static String logName(String sessionId) {
+        if (sessionId == null) {
+            return "-";
+        }
+        return sessionId.length() <= LOG_NAME_LENGTH ? sessionId : sessionId.substring(0, LOG_NAME_LENGTH) + "…";
+    }
+
     public static RemoteAppSecurity fromSystemProperty() {
         var encoded = System.getProperty(SIGNING_KEY_PROPERTY);
         if (encoded == null || encoded.isBlank()) {

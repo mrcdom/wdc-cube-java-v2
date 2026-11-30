@@ -107,8 +107,9 @@ public interface RemoteApplication {
         getSupport().sendResponse(request);
     }
 
-    default void flushDirtyViewsFromRegistry() {
-        getSupport().flushDirtyViewsFromRegistry();
+    /** @return {@code false} when the session was busy and nothing was flushed: the registry tries it again later */
+    default boolean flushDirtyViewsFromRegistry() {
+        return getSupport().flushDirtyViewsFromRegistry();
     }
 
     // :: Error handling

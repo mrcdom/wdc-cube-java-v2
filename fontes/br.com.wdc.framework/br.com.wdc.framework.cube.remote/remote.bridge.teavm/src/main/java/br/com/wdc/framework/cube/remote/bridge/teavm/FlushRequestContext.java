@@ -152,6 +152,9 @@ public class FlushRequestContext {
 
         if (hasData || bootstrapPending || pendingStorage != null) {
             requestObj.put("event", allEvents);
+            if (bootstrapPending) {
+                addCurrentPath(requestObj);
+            }
             bootstrapPending = false;
             if (pendingStorage != null) {
                 requestObj.put("storage", pendingStorage);
@@ -526,4 +529,21 @@ public class FlushRequestContext {
 
     @JSBody(params = {"href"}, script = "window.location.href = href;")
     private static native void setLocationHref(String href);
+
+    /**
+     * The bootstrap carries the address the client is at (the browser view's {@code p.path}): a host that no longer has
+     * the session — released, expired, or on another instance — makes it again at that address, not at the root.
+     */
+    @SuppressWarnings("unchecked")
+    private void addCurrentPath(Map<String, Object> requestObj) {
+        var path = app.path;
+        if (path == null || path.isEmpty()) {
+            return;
+        }
+        var form = requestObj.get(ScopeCoordinator.BROWSER_VSID) instanceof Map<?, ?> m
+                ? (Map<String, Object>) m
+                : new LinkedHashMap<String, Object>();
+        form.putIfAbsent("p.path", path);
+        requestObj.put(ScopeCoordinator.BROWSER_VSID, form);
+    }
 }

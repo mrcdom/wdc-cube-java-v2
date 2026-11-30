@@ -281,7 +281,7 @@ Every message is **one JSON object**. Recognized fields (all optional, combinabl
 ```json
 { "event": [] }
 ```
-Optionally with a bootstrap `storage`, ciphered with the connection key.
+Optionally with a bootstrap `storage`, ciphered with the connection key, and the address the client is at as the Browser View's `p.path` (`{"7b32e816a191:0": {"p.path": "product?pr-id=42&sign=AbC123"}}`): a host that no longer has the session — released when the connection dropped, expired, or held by another instance — makes it again at that address (followed only when signed) instead of at the root. A host that still has the session ignores it.
 
 **Start / initial route (event `-1` on the Browser View):**
 ```json
@@ -520,7 +520,7 @@ The goal is that, for the user, an F5 (or a reconnection) is imperceptible: same
    - clears the `releasedViews` queue;
    - marks **all** views as dirty → the next flush resends **every scope**.
 3. **Old (superseded) connection:** the previous connection's `onClose` is ignored if it is no longer the active one, avoiding bringing down the freshly reconnected session.
-4. **If the session expired** (removed by TTL without a connection): the application is **recreated**, after the handshake, from the bootstrap `storage` + `event -1` (`p.path`), reconstituting the state. If the server is full → `4003 capacity_exceeded`.
+4. **If the session expired** (removed by TTL without a connection, released when the connection dropped, or held by another instance): the application is **recreated**, after the handshake, from the bootstrap `storage` and the address in it (`p.path`, or the `event -1` of a new page), reconstituting the state. If the server is full → `4003 capacity_exceeded`.
 5. **Dedup:** the per-session `lastRequestId` discards requests with an id `<=` the one already processed. In a recreated session, it restarts at `-1`.
 
 ### 15.4 Reconnection Backoff (Client)
