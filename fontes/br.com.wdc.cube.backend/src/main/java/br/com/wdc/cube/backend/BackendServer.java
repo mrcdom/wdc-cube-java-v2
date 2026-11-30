@@ -60,7 +60,7 @@ public class BackendServer {
 
     /**
      * Resolved CORS policy. When {@code allowAll} is {@code true} any origin is reflected
-     * (suitable for development); otherwise only {@code allowedHosts} are accepted.
+     * (suitable for development); otherwise only {@code allowedHosts} get the CORS headers ({@link Cors}).
      */
     public record CorsSettings(boolean allowAll, List<String> allowedHosts, boolean allowCredentials) {
         public static CorsSettings defaults() {
@@ -120,24 +120,13 @@ public class BackendServer {
                 handler.addFilter(filterHolder, "/*", java.util.EnumSet.of(jakarta.servlet.DispatcherType.REQUEST));
             });
 
-            // Enable CORS. Policy resolved from config (server.cors.*): either reflect any origin
-            // (allowAll, for development) or restrict to an allowlist (Tauri desktop, Android WebView, local dev).
-            config.bundledPlugins.enableCors(cors -> cors.addRule(rule -> {
-                if (corsSettings.allowAll()) {
-                    // reflectClientOrigin echoes the request Origin instead of emitting `*`, which is the
-                    // only way to allow any origin together with credentials (browsers reject `*` + credentials,
-                    // and Javalin's anyHost() throws in that case).
-                    LOG.info("CORS: reflecting any client origin (server.cors.allowAll=true)");
-                    rule.reflectClientOrigin = true;
-                } else {
-                    var hosts = corsSettings.allowedHosts().isEmpty()
-                            ? DEFAULT_ALLOWED_HOSTS
-                            : corsSettings.allowedHosts();
-                    LOG.info("CORS: restricting to allowed hosts {}", hosts);
-                    rule.allowHost(hosts.get(0), hosts.subList(1, hosts.size()).toArray(new String[0]));
-                }
-                rule.allowCredentials = corsSettings.allowCredentials();
-            }));
+            // CORS, from config (server.cors.*): an allowed origin gets the headers, another is served without them
+            if (corsSettings.allowAll()) {
+                LOG.info("CORS: reflecting any client origin (server.cors.allowAll=true)");
+            } else {
+                LOG.info("CORS: allowed origins {}", corsSettings.allowedHosts());
+            }
+            new Cors(corsSettings).configure(config);
 
             // Serve frontend assets from work/frontend/<subdir> (each subdir at its own context)
             configureFrontendStaticFiles(config);

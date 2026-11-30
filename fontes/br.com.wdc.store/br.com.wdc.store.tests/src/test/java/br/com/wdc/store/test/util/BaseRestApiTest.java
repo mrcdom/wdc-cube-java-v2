@@ -90,7 +90,7 @@ public class BaseRestApiTest {
 		javalin = Javalin.create(config -> {
 			config.http.maxRequestSize = 10_000_000L; // 10MB
 			RepositoryApiRoutes.configure(config, "");
-		}).start(0);
+		}).start("127.0.0.1", 0);
 		cleanUp.push(() -> {
 		    javalin.stop();
 		    javalin = null;
@@ -99,7 +99,7 @@ public class BaseRestApiTest {
 		int actualPort = javalin.port();
 
 		// Creates REST client instances (they do not overwrite the BEANs)
-		var transport = new OkHttpTransport("http://localhost:" + actualPort);
+		var transport = new OkHttpTransport("http://127.0.0.1:" + actualPort);
 		userRepo = new HttpUserRepository(transport, new UserCodec());
 		productRepo = new HttpProductRepository(transport, new ProductCodec());
 		purchaseRepo = new HttpPurchaseRepository(transport, new PurchaseCodec());

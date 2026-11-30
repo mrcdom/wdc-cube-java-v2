@@ -49,7 +49,7 @@ public class EnUser extends TableImpl<Record> {
 
     public final TableField<Record, String> NAME = createField(DSL.name("NAME"), SQLDataType.VARCHAR(255).nullable(false), this, "");
 
-    public final TableField<Record, String> ROLES = createField(DSL.name("ROLES"), SQLDataType.VARCHAR(255), this, "");
+    public final TableField<Record, String> ROLES = createField(DSL.name("ROLES"), SQLDataType.VARCHAR(255).defaultValue(DSL.field(DSL.raw("'CUSTOMER'"), SQLDataType.VARCHAR)), this, "");
 
     private EnUser(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

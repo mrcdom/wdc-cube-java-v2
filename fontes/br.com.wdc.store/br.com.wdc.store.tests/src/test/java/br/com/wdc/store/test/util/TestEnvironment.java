@@ -74,7 +74,7 @@ public class TestEnvironment extends ExternalResource {
 
     /** Address of the embedded REST server (REST mode). */
     public String baseUrl() {
-        return "http://localhost:" + javalin.port();
+        return "http://127.0.0.1:" + javalin.port();
     }
 
     // :: Accessors
@@ -169,13 +169,13 @@ public class TestEnvironment extends ExternalResource {
             javalin = Javalin.create(config -> {
                 config.http.maxRequestSize = 10_000_000L;
                 RepositoryApiRoutes.configure(config, "");
-            }).start(0);
+            }).start("127.0.0.1", 0);
             cleanUp.push(() -> {
                 javalin.stop();
                 javalin = null;
             });
 
-            this.transport = new OkHttpTransport("http://localhost:" + javalin.port());
+            this.transport = new OkHttpTransport("http://127.0.0.1:" + javalin.port());
             userRepo = new HttpUserRepository(transport, new UserCodec());
             productRepo = new HttpProductRepository(transport, new ProductCodec());
             purchaseRepo = new HttpPurchaseRepository(transport, new PurchaseCodec());

@@ -1,6 +1,5 @@
 package br.com.wdc.store.view.teavm.infra;
 
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -8,6 +7,7 @@ import org.teavm.interop.Async;
 import org.teavm.interop.AsyncCallback;
 import org.teavm.jso.JSBody;
 import org.teavm.jso.ajax.XMLHttpRequest;
+import org.teavm.jso.typedarrays.Int8Array;
 
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
@@ -53,7 +53,7 @@ public class FetchHttpTransport implements HttpTransport {
 	@Override
 	public String postJsonNullable(String path, String body) {
 		String token = getToken();
-		HttpResult result = asyncXhr(baseUrl + path, "POST", body, token, "application/json", getTxId());
+		HttpResult result = asyncXhr(baseUrl + path, "POST", body, null, false, token, "application/json", getTxId());
 		if (result.status == 0) {
 			handleConnectionRefused();
 		}
@@ -87,27 +87,27 @@ public class FetchHttpTransport implements HttpTransport {
 	@Override
 	public byte[] getBytes(String path) {
 		String token = getToken();
-		HttpResult result = asyncXhr(baseUrl + path, "GET", null, token, "application/json", getTxId());
+		HttpResult result = asyncXhr(baseUrl + path, "GET", null, null, true, token, "application/json", getTxId());
 		if (result.status == 0) {
 			handleConnectionRefused();
 		}
 		if (result.status == 401 && token != null) {
 			handleSessionExpired();
 		}
-		if (result.status == 404 || result.status == 204) {
-			return new byte[0];
+		if (result.status == 204) {
+			return null; // nothing there; a 404 rises as NotFoundException
 		}
 		if (result.status < 200 || result.status >= 300) {
 			throw HttpFailure.of(result.status, null);
 		}
-		return result.body != null ? result.body.getBytes(StandardCharsets.ISO_8859_1) : new byte[0];
+		return result.body != null ? bytesOf(result.body) : new byte[0];
 	}
 
 	@Override
 	public boolean putBytes(String path, byte[] data) {
 		String token = getToken();
-		String bodyStr = data != null ? new String(data, StandardCharsets.UTF_8) : null;
-		HttpResult result = asyncXhr(baseUrl + path, "PUT", bodyStr, token, "application/octet-stream", getTxId());
+		HttpResult result = asyncXhr(baseUrl + path, "PUT", null, data != null ? data : new byte[0], false, token,
+				"application/octet-stream", getTxId());
 		if (result.status == 0) {
 			handleConnectionRefused();
 		}
@@ -176,7 +176,7 @@ public class FetchHttpTransport implements HttpTransport {
 	}
 
 	private String doFetch(String url, String method, String body, String token, String txId) {
-		HttpResult result = asyncXhr(url, method, body, token, "application/json", txId);
+		HttpResult result = asyncXhr(url, method, body, null, false, token, "application/json", txId);
 		if (result.status == 0) {
 			handleConnectionRefused();
 		}
@@ -195,13 +195,18 @@ public class FetchHttpTransport implements HttpTransport {
 	 * Runs XMLHttpRequest asynchronously using TeaVM coroutines.
 	 * The method looks synchronous to the Java caller, but internally
 	 * suspends the coroutine until the callback is invoked.
+	 * <p>
+	 * {@code bytes} is sent as they are (a typed array), not as text, which would encode them. A {@code binary} response
+	 * is read with the {@code x-user-defined} charset, one char per byte ({@link #bytesOf}): read as text, a byte that is
+	 * not valid UTF-8 would be lost.
 	 */
 	@Async
-	private static native HttpResult asyncXhr(String url, String method, String body, String token, String contentType,
-			String txId);
+	private static native HttpResult asyncXhr(String url, String method, String body, byte[] bytes, boolean binary,
+			String token, String contentType, String txId);
 
 	@SuppressWarnings("java:S1144") // Called by TeaVM @Async infrastructure
-	private static void asyncXhr(String url, String method, String body, String token, String contentType, String txId,
+	private static void asyncXhr(String url, String method, String body, byte[] bytes, boolean binary, String token,
+			String contentType, String txId,
 			AsyncCallback<HttpResult> callback) {
 		XMLHttpRequest xhr = new XMLHttpRequest();
 		xhr.open(method, url);
@@ -213,17 +218,31 @@ public class FetchHttpTransport implements HttpTransport {
 		if (txId != null) {
 			xhr.setRequestHeader("X-Tx-Id", txId);
 		}
+		if (binary) {
+			xhr.overrideMimeType("text/plain; charset=x-user-defined");
+		}
 		xhr.setOnReadyStateChange(() -> {
 			if (xhr.getReadyState() != XMLHttpRequest.DONE) {
 				return;
 			}
 			callback.complete(new HttpResult(xhr.getStatus(), xhr.getResponseText()));
 		});
-		if (body != null) {
+		if (bytes != null) {
+			xhr.send(Int8Array.copyFromJavaArray(bytes));
+		} else if (body != null) {
 			xhr.send(body);
 		} else {
 			xhr.send();
 		}
+	}
+
+	/** The bytes of a response read with {@code x-user-defined}: each char carries one byte in its low 8 bits. */
+	private static byte[] bytesOf(String text) {
+		var bytes = new byte[text.length()];
+		for (int i = 0; i < bytes.length; i++) {
+			bytes[i] = (byte) text.charAt(i);
+		}
+		return bytes;
 	}
 
 	// ── Session expired handling ─────────────────────────────────────────────

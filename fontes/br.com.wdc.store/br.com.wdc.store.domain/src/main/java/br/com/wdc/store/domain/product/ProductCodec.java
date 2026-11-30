@@ -52,6 +52,9 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 
 	@Override
 	public Product computeProjection(Product newEntity, Product oldEntity) {
+		if (oldEntity == null) {
+			oldEntity = new Product(); // the fields with a value
+		}
 		var pv = ProjectionValues.INSTANCE;
 		var projection = new Product();
 		if (!java.util.Objects.equals(newEntity.name(), oldEntity.name())) projection.withName(pv.str);

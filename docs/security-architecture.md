@@ -219,7 +219,7 @@ sequenceDiagram
     Ctl-->>C: items
 ```
 
-The controller calls one `DataAccess` method per operation — `prepareRead`, `restrictCount`, `checkCreate`, `checkUpdate` (with a loader for the stored row), `restrictDelete` — and nothing else: the policies are the only authorization of the REST API. Without an `AuthenticationService` (local and test modes) there is no requester, and `accessFor(null)` lets everything through.
+The controller calls one `DataAccess` method per operation — `prepareRead`, `restrictCount`, `checkCreate`, `checkUpdate` (with a loader for the stored row; a row no grant reaches is answered as one that does not exist, "nothing updated", like a delete that restricts it away), `restrictDelete` — and nothing else: the policies are the only authorization of the REST API. Without an `AuthenticationService` (local and test modes) there is no requester, and `accessFor(null)` lets everything through.
 
 ### Where the pieces live
 

@@ -30,6 +30,7 @@ public class RestAuthenticationService implements AuthenticationService {
 		this.storage = storage;
 		this.authClient = new RestAuthClient(transport);
 		transport.setAccessTokenSupplier(authClient::accessToken);
+		transport.setSessionRenewer(authClient::renew); // an expired access token is renewed, and the call repeated
 	}
 
 	/**

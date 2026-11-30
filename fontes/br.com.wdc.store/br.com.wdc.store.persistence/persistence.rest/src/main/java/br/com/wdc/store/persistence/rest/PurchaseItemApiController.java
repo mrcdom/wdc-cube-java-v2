@@ -79,7 +79,9 @@ public class PurchaseItemApiController {
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
-        writer.name("id").value(item.id() != null ? item.id() : -1);
+        if (success) { // the id of the row inserted; none when nothing was
+            writer.name("id").value(item.id());
+        }
         writer.endObject();
         json(ctx, writer);
     }
@@ -106,8 +108,10 @@ public class PurchaseItemApiController {
         var access = access();
         var reader = new JsonStreamReader(ctx.body());
         var data = codec.readEntityForUpdate(reader);
-        access.checkUpdate(data.entity(), data.projection(), (row, projection) -> repo().fetchById(row.id(), projection));
-        boolean success = repo().update(data.entity(), null, data.projection());
+        // a row out of reach is answered as one that does not exist: nothing changes
+        boolean reachable = access.checkUpdate(data.entity(), data.projection(),
+                (row, projection) -> repo().fetchById(row.id(), projection));
+        boolean success = reachable && repo().update(data.entity(), null, data.projection());
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);

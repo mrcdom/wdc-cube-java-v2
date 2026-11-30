@@ -177,6 +177,9 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
 
         if (projection == null) {
             projection = this.newProjection();
+            if (oldBean == null) {
+                oldBean = new PurchaseItem(); // neither a projection nor the old state: the fields with a value
+            }
         }
 
         var dsl = dsl();

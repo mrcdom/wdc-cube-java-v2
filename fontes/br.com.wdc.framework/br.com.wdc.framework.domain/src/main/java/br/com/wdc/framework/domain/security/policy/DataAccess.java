@@ -40,7 +40,7 @@ import br.com.wdc.framework.domain.security.policy.EntityDescriptor.Kind;
  * <li><b>Creating</b> ({@link #checkCreate}): one grant must allow every field sent, and reach the new row; a relation
  * is written by its key only, and each row of a collection is created through the policy of its entity.</li>
  * <li><b>Updating</b> ({@link #checkUpdate}): one grant must reach the stored row, allow every changed field, and
- * still reach the row after the change.</li>
+ * still reach the row after the change. A row no grant reaches is answered as one that does not exist.</li>
  * <li><b>Deleting</b> ({@link #restrictDelete}): only the rows of grants that delete, filtered by fields they read.</li>
  * </ul>
  *
@@ -329,9 +329,11 @@ public class DataAccess<E, C extends Criteria> {
      * @param row the new values, with the key
      * @param changes a projection of the changed fields
      * @param loader fetches the stored row by the key of {@code row}, with the given projection; {@code null} when it
-     *        does not exist — then there is nothing to check, and the update changes nothing
+     *        does not exist
+     * @return {@code false} when the row does not exist or no grant reaches it — both answered alike, the update
+     *         changing nothing, so a refusal does not tell that a row out of reach is there
      */
-    public void checkUpdate(E row, E changes, BiFunction<E, E, E> loader) {
+    public boolean checkUpdate(E row, E changes, BiFunction<E, E, E> loader) {
         var fields = entity.fieldsSetIn(changes);
         var updaters = grantsWhere(g -> !g.update().isEmpty());
         if (updaters.isEmpty()) {
@@ -341,7 +343,7 @@ public class DataAccess<E, C extends Criteria> {
             throw new InvalidRequestException("update of " + entity.name() + " without the key");
         }
         if (fields.isEmpty()) {
-            return;
+            return true;
         }
         requireRelationsByKey(row, fields, null);
 
@@ -351,7 +353,7 @@ public class DataAccess<E, C extends Criteria> {
         }
         var stored = loader.apply(row, scope);
         if (stored == null) {
-            return;
+            return false;
         }
 
         var reaching = new ArrayList<DataGrant<E, C>>();
@@ -361,7 +363,7 @@ public class DataAccess<E, C extends Criteria> {
             }
         }
         if (reaching.isEmpty()) {
-            throw denied("not allowed to update this " + entity.name());
+            return false; // as if it did not exist
         }
 
         var changed = entity.newEntity();
@@ -378,6 +380,7 @@ public class DataAccess<E, C extends Criteria> {
         if (!allowed) {
             throw denied("not allowed to update " + entity.name() + " " + notIn(fields, reaching, DataGrant::update));
         }
+        return true;
     }
 
     /** Restricts a delete to the rows of the grants that delete and read every field the criteria filters by. */
@@ -496,8 +499,8 @@ public class DataAccess<E, C extends Criteria> {
         }
 
         @Override
-        public void checkUpdate(E row, E changes, BiFunction<E, E, E> loader) {
-            // unrestricted
+        public boolean checkUpdate(E row, E changes, BiFunction<E, E, E> loader) {
+            return true; // unrestricted
         }
 
         @Override

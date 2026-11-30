@@ -19,6 +19,7 @@ public interface Mask {
 
     /** Keeps the first {@code n} characters and hides the rest ({@code "jdoe"} → {@code "j***"}). */
     static Mask keepFirst(int n) {
+        requireCount(n);
         return value -> {
             var kept = Math.min(n, value.length());
             return value.substring(0, kept) + String.valueOf(FILL).repeat(value.length() - kept);
@@ -27,9 +28,17 @@ public interface Mask {
 
     /** Keeps the last {@code n} characters and hides the rest ({@code "12345678909"} → {@code "*********09"}). */
     static Mask keepLast(int n) {
+        requireCount(n);
         return value -> {
             var kept = Math.min(n, value.length());
             return String.valueOf(FILL).repeat(value.length() - kept) + value.substring(value.length() - kept);
         };
+    }
+
+    /** A negative count is a mistake in the policy: it fails where it is declared, not on the first row read. */
+    private static void requireCount(int n) {
+        if (n < 0) {
+            throw new IllegalArgumentException("a mask keeps a non-negative number of characters: " + n);
+        }
     }
 }

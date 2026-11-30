@@ -114,6 +114,9 @@ public class PurchaseCodec implements ModelCodec<Purchase, PurchaseCriteria> {
 
 	@Override
 	public Purchase computeProjection(Purchase newEntity, Purchase oldEntity) {
+		if (oldEntity == null) {
+			oldEntity = new Purchase(); // the fields with a value
+		}
 		var pv = ProjectionValues.INSTANCE;
 		var projection = new Purchase();
 		if (!java.util.Objects.equals(newEntity.buyDate(), oldEntity.buyDate())) projection.withBuyDate(pv.offsetDateTime);

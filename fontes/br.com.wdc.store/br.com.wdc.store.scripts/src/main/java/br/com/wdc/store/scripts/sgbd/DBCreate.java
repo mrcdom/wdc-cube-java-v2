@@ -102,6 +102,8 @@ public class DBCreate {
 		}
 
 		upgradePasswordsToVerifiers();
+		// a user written without roles is a customer — also in a database created before the default
+		dsl.execute("ALTER TABLE EN_USER ALTER COLUMN ROLES SET DEFAULT 'CUSTOMER'");
 
 		if (this.mustResetDb && !this.skipReset) {
 			DBReset.run();
@@ -126,7 +128,7 @@ public class DBCreate {
 				    USERNAME VARCHAR(255) NOT NULL,
 				    PASSWORD VARCHAR(255) NOT NULL,
 				    NAME VARCHAR(255) NOT NULL,
-				    ROLES VARCHAR(255),
+				    ROLES VARCHAR(255) DEFAULT 'CUSTOMER',
 				    CONSTRAINT PK_USER PRIMARY KEY (ID)
 				)""");
 		dsl.execute("CREATE SEQUENCE SQ_USER START WITH 1 INCREMENT BY 1");

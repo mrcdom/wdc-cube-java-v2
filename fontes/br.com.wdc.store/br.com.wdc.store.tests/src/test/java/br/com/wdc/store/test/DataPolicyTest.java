@@ -1,6 +1,7 @@
 package br.com.wdc.store.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -226,6 +227,38 @@ public class DataPolicyTest {
 				.withId(1L)
 				.withName("Elsewhere"), new User()
 						.withName(PV.str), (row, projection) -> stored));
+	}
+
+	/**
+	 * A row no grant reaches is answered as one that does not exist — the update changes nothing — instead of a refusal
+	 * that would tell the row is there.
+	 */
+	@Test
+	public void anUpdateOfARowOutOfReach_looksLikeARowThatDoesNotExist() {
+		var access = DataPolicy.on(UserDataPolicy.USER)
+				.grant("R", g -> g
+						.rows(UserDataPolicy.OWN)
+						.read(login())
+						.update(login()))
+				.build()
+				.accessFor(as("R"));
+		var someoneElse = new User()
+				.withId(ME + 1);
+		var mine = new User()
+				.withId(ME);
+
+		assertFalse("out of reach", access.checkUpdate(new User()
+				.withId(ME + 1)
+				.withUserName("taken"), new User()
+						.withUserName(PV.str), (row, projection) -> someoneElse));
+		assertFalse("does not exist", access.checkUpdate(new User()
+				.withId(ME + 2)
+				.withUserName("taken"), new User()
+						.withUserName(PV.str), (row, projection) -> null));
+		assertTrue("within reach", access.checkUpdate(new User()
+				.withId(ME)
+				.withUserName("mine"), new User()
+						.withUserName(PV.str), (row, projection) -> mine));
 	}
 
 	@Test

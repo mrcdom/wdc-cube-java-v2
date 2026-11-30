@@ -120,6 +120,9 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
 
         if (projection == null) {
             projection = this.newProjection();
+            if (oldBean == null) {
+                oldBean = new User(); // neither a projection nor the old state: the fields with a value
+            }
         }
 
         var dsl = dsl();

@@ -33,6 +33,7 @@ public record RestSession(OkHttpTransport transport, RestAuthClient auth, UserRe
         var auth = new RestAuthClient(transport);
         auth.login(userName, password);
         transport.setAccessTokenSupplier(auth::accessToken);
+        transport.setSessionRenewer(auth::renew);
         return new RestSession(transport, auth,
                 new HttpUserRepository(transport, new UserCodec()),
                 new HttpProductRepository(transport, new ProductCodec()),

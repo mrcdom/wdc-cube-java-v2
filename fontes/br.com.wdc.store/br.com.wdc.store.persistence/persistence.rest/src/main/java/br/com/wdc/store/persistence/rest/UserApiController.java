@@ -90,7 +90,9 @@ public class UserApiController {
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
-        writer.name("id").value(user.id() != null ? user.id() : -1);
+        if (success) { // the id of the row inserted; none when nothing was
+            writer.name("id").value(user.id());
+        }
         writer.endObject();
         json(ctx, writer);
     }
@@ -117,9 +119,11 @@ public class UserApiController {
         var access = access();
         var reader = new JsonStreamReader(ctx.body());
         var data = codec.readEntityForUpdate(reader);
-        access.checkUpdate(data.entity(), data.projection(), (row, projection) -> repo().fetchById(row.id(), projection));
+        // a row out of reach is answered as one that does not exist: nothing changes
+        boolean reachable = access.checkUpdate(data.entity(), data.projection(),
+                (row, projection) -> repo().fetchById(row.id(), projection));
         storablePassword(data.entity());
-        boolean success = repo().update(data.entity(), null, data.projection());
+        boolean success = reachable && repo().update(data.entity(), null, data.projection());
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
