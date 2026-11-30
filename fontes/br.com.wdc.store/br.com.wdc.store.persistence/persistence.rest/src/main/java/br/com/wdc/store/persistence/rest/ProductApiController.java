@@ -225,8 +225,8 @@ public class ProductApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var rows = repo().fetch(criteria, offset, RowCap.fetchLimit(limit));
-        var items = plan.apply(RowCap.fetched(limit, rows));
+        var rows = repo().fetch(criteria, offset, limit);
+        var items = plan.apply(rows);
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();
@@ -276,7 +276,7 @@ public class ProductApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var page = repo().fetchPage(criteria, pageIx, RowCap.pageSize(pageSz));
+        var page = repo().fetchPage(criteria, pageIx, pageSz);
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();
@@ -423,13 +423,8 @@ public class ProductApiController {
                 .withId(id)
                 .withImage(imageBytes), new Product()
                         .withImage(ProjectionValues.INSTANCE.bin), (row, projection) -> repo().fetchById(row.id(), projection));
-        try {
-            boolean success = reachable && repo().updateImage(id, imageBytes);
-            ctx.contentType("application/json").result("{\"success\":" + success + "}");
-        } catch (Exception e) {
-            LOG.error("Updating product image", e);
-            ctx.status(500).contentType("application/json").result("{\"error\":\"Failed to update image\"}");
-        }
+        boolean success = reachable && repo().updateImage(id, imageBytes);
+        ctx.contentType("application/json").result("{\"success\":" + success + "}");
     }
 
     // :: Security helpers

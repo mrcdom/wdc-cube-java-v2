@@ -17,6 +17,7 @@ import org.jooq.SortField;
 import org.jooq.impl.DSL;
 
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.repository.RowCap;
 import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
@@ -118,8 +119,14 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
      * carries is not used, whoever sent it. The REST data policy does not let a customer send one at all. The price
      * recorded comes back through {@code RETURNING} and is put on the item.
      * </p>
+     * <p>
+     * Like every write, it belongs in a transaction: H2 renders {@code RETURNING} as
+     * {@code SELECT ... FROM FINAL TABLE (INSERT ...)}, which, failing a foreign key in autocommit, throws and still
+     * keeps the row. In a transaction the failure rolls it back.
+     * </p>
      */
     static boolean insertRow(DSLContext dsl, PurchaseItem item) {
+        decimal(item.price()); // not used, but a price no column holds is refused as everywhere else
         if (item.id() == null) {
             item.withId(dsl.nextval(SQ_PURCHASEITEM));
         }
@@ -182,6 +189,10 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
             }
         }
 
+        if (changed(newBean, oldBean, projection, PurchaseItem::price)) {
+            decimal(newBean.price()); // not written, but a price asked for that no column holds is refused
+        }
+
         var dsl = dsl();
         var step = dsl.update(EN_PURCHASEITEM).set(EN_PURCHASEITEM.ID, newBean.id());
 
@@ -235,21 +246,20 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
 
     @Override
     public List<PurchaseItem> fetch(PurchaseItemCriteria criteria, int offset, int limit) {
+        var queryLimit = RowCap.queryLimit(offset, limit);
         var prjBean = projectionFrom(criteria);
 
-        return QUERY.fetchToList(prjBean, (t, q) -> {
+        return RowCap.fetched(limit, QUERY.fetchToList(prjBean, (t, q) -> {
             var cond = applyConditions(t, criteria);
             var step = q.where(cond);
 
             step.orderBy(orderingOf(t, criteria));
 
-            if (limit > 0) {
-                step.limit(limit);
-            }
+            step.limit(queryLimit);
             if (offset > 0) {
                 step.offset(offset);
             }
-        });
+        }));
     }
 
 
@@ -299,7 +309,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
                     CriterionTranslator.translate(this.enPurchaseItem.PURCHASEID, criteria.purchaseId()),
                     CriterionTranslator.translate(this.enPurchaseItem.PRODUCTID, criteria.productId()),
                     CriterionTranslator.translate(this.enPurchaseItem.AMOUNT, criteria.amount()),
-                    CriterionTranslator.translate(this.enPurchaseItem.PRICE, criteria.price(), BigDecimal::valueOf),
+                    CriterionTranslator.translate(this.enPurchaseItem.PRICE, criteria.price(), BaseRepositoryImpl::decimal),
                     existsPurchaseOfUser(criteria),
                     CriterionTranslator.anyOf(criteria.anyOf(), this::apply)));
         }

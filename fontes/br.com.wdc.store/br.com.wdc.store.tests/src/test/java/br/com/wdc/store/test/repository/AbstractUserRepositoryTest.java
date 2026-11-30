@@ -16,6 +16,14 @@ public abstract class AbstractUserRepositoryTest {
 
 	protected abstract UserRepository repo();
 
+	/**
+	 * The password as this side takes it: through the REST API, the password itself (the server stores its verifier);
+	 * to the repository, its verifier already.
+	 */
+	protected String passwordToStore(String password) {
+		return password;
+	}
+
 	// :: fetch
 
 	@Test
@@ -94,7 +102,7 @@ public abstract class AbstractUserRepositoryTest {
 	public void insert_newUser() {
 		var user = new User()
 				.withUserName("newuser")
-				.withPassword("secret")
+				.withPassword(passwordToStore("secret"))
 				.withName("New User");
 
 		boolean inserted = repo().insert(user);
@@ -112,7 +120,7 @@ public abstract class AbstractUserRepositoryTest {
 	public void insert_withoutRoles_isACustomer() {
 		var user = new User()
 				.withUserName("noroles")
-				.withPassword("secret")
+				.withPassword(passwordToStore("secret"))
 				.withName("No Roles");
 
 		assertTrue(repo().insert(user));

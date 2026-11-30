@@ -60,16 +60,17 @@ public final class ProductDataPolicy {
                     .read(catalog()))
             .build();
 
+    /** The whole product, its image included: anyone reads the image (its own endpoint is public). */
     private static Product catalog() {
         return new Product()
                 .withName(PV.str)
                 .withPrice(PV.f64)
-                .withDescription(PV.str);
+                .withDescription(PV.str)
+                .withImage(PV.bin);
     }
 
     private static Product editable() {
-        return catalog()
-                .withImage(PV.bin);
+        return catalog();
     }
 
     /** The fields each provisioned ordering sorts by; the tie-breaker is the key, which is not checked. */

@@ -1,5 +1,6 @@
 package br.com.wdc.store.persistence.rest;
 
+import br.com.wdc.framework.commons.serialization.JsonSyntaxException;
 import br.com.wdc.framework.domain.exception.AccessDeniedException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.exception.NotFoundException;
@@ -67,6 +68,12 @@ public final class RepositoryApiRoutes {
         config.routes.exception(InvalidRequestException.class, (e, ctx) -> {
             ctx.status(400);
             ctx.json(java.util.Map.of("error", e.getMessage()));
+        });
+
+        // A body that is not well-formed JSON (or names half of a surrogate pair) → 400: the request, not the server
+        config.routes.exception(JsonSyntaxException.class, (e, ctx) -> {
+            ctx.status(400);
+            ctx.json(java.util.Map.of("error", "malformed JSON: " + e.getMessage()));
         });
 
         // Transactional state conflict (e.g. a write without X-Tx-Id while a tx is open) → 409, not 403

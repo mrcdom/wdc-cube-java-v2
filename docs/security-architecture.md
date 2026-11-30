@@ -123,7 +123,7 @@ On the server side the requester is a `SecurityContext` — user id, user name, 
 
 ### Passwords sent by clients
 
-When a client creates or changes a user, the password goes encrypted with the session's RSA public key (RSA-OAEP, SHA-256), returned at login; `UserApiController` decrypts it with the session's private key and stores its verifier (`PasswordVerifiers.fromPassword`). A password that does not decrypt with the session's key is refused (400), never stored as it came.
+When a client creates or changes a user, the password goes encrypted with the session's RSA public key (RSA-OAEP, SHA-256), returned at login; `UserApiController` decrypts it with the session's private key and stores its verifier (`PasswordVerifiers.fromPassword`). A password that does not decrypt with the session's key is refused (400), never stored as it came, and so is a blank one. The repository below takes verifiers only: `UserRepositoryImpl` refuses any other value, so nothing but a verifier reaches the column, whoever writes it.
 
 ---
 

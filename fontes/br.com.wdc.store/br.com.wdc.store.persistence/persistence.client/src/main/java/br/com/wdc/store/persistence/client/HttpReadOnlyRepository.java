@@ -1,14 +1,17 @@
 package br.com.wdc.store.persistence.client;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
 import br.com.wdc.framework.domain.codec.ModelCodec;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.pagination.Page;
 import br.com.wdc.framework.domain.repository.ReadOnlyRepository;
+import br.com.wdc.framework.domain.repository.RowCap;
 
 /**
  * Generic HTTP implementation of the reads of a repository ({@code count}, {@code fetch}, {@code fetch-page}), which
@@ -47,26 +50,29 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
 
     @Override
     public int count(C criteria) {
-        var writer = new JsonStreamWriter();
-        writer.beginObject();
-        codec.writeCriteriaFields(writer, criteria);
-        writer.endObject();
+        var body = encoded(writer -> {
+            writer.beginObject();
+            codec.writeCriteriaFields(writer, criteria);
+            writer.endObject();
+        });
 
-        var responseJson = transport.postJson(basePath + "/count", writer.result());
+        var responseJson = transport.postJson(basePath + "/count", body);
         return readCount(responseJson);
     }
 
     @Override
     public List<E> fetch(C criteria, int offset, int limit) {
-        var writer = new JsonStreamWriter();
-        writer.beginObject();
-        codec.writeCriteriaFields(writer, criteria);
-        writeProjection(writer, codec.getProjection(criteria));
-        if (offset > 0) writer.name("offset").value(offset);
-        if (limit > 0) writer.name("limit").value(limit);
-        writer.endObject();
+        RowCap.checkSlice(offset, limit);
+        var body = encoded(writer -> {
+            writer.beginObject();
+            codec.writeCriteriaFields(writer, criteria);
+            writeProjection(writer, codec.getProjection(criteria));
+            if (offset > 0) writer.name("offset").value(offset);
+            if (limit > 0) writer.name("limit").value(limit);
+            writer.endObject();
+        });
 
-        var responseJson = transport.postJson(basePath + "/fetch", writer.result());
+        var responseJson = transport.postJson(basePath + "/fetch", body);
 
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
@@ -83,15 +89,17 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
 
     @Override
     public Page<E> fetchPage(C criteria, int page, int pageSize) {
-        var writer = new JsonStreamWriter();
-        writer.beginObject();
-        codec.writeCriteriaFields(writer, criteria);
-        writeProjection(writer, codec.getProjection(criteria));
-        if (page > 0) writer.name("page").value(page);
-        if (pageSize > 0) writer.name("pageSize").value(pageSize);
-        writer.endObject();
+        RowCap.checkPage(page, pageSize);
+        var body = encoded(writer -> {
+            writer.beginObject();
+            codec.writeCriteriaFields(writer, criteria);
+            writeProjection(writer, codec.getProjection(criteria));
+            if (page > 0) writer.name("page").value(page);
+            writer.name("pageSize").value(pageSize);
+            writer.endObject();
+        });
 
-        var responseJson = transport.postJson(basePath + "/fetch-page", writer.result());
+        var responseJson = transport.postJson(basePath + "/fetch-page", body);
 
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
@@ -110,6 +118,20 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
 
 
     // ── Helpers ──
+
+    /**
+     * The JSON body a write produces. A value JSON cannot hold (NaN, an infinity) is refused here, as the local
+     * repository refuses it: the request is wrong, and nothing is sent.
+     */
+    protected static String encoded(Consumer<JsonStreamWriter> write) {
+        var writer = new JsonStreamWriter();
+        try {
+            write.accept(writer);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRequestException(e.getMessage());
+        }
+        return writer.result();
+    }
 
     protected void writeProjection(JsonStreamWriter writer, E projection) {
         if (projection != null) {

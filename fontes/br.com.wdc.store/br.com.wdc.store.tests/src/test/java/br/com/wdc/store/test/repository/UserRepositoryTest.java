@@ -9,6 +9,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExternalResource;
 
+import br.com.wdc.framework.domain.security.PasswordVerifiers;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
 import br.com.wdc.store.domain.user.UserRepository;
@@ -22,6 +23,11 @@ public class UserRepositoryTest extends AbstractUserRepositoryTest {
 
 	@Rule
 	public ExternalResource resetDb = new ResetDatabaseRule(env);
+
+	@Override
+	protected String passwordToStore(String password) {
+		return PasswordVerifiers.fromPassword(password);
+	}
 
 	@Override
 	protected UserRepository repo() {

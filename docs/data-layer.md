@@ -441,6 +441,17 @@ The same mechanism works when serializing the criterion for HTTP: the `"projecti
 
 The `persistence` module implements the repositories using **jOOQ** as a type-safe query builder, **H2** as the embedded database and the **JsonQueryBuilder** framework (module `framework.jooq`) for declarative bean↔table mapping.
 
+### The data guard
+
+Every statement of the store's `DSLContext` goes through `DataGuardListener` (`framework.jooq`), whoever runs it — a presenter on the server or the REST API:
+
+- a value no column can hold is refused before the statement runs (`InvalidRequestException`): text with half of a surrogate pair — H2 stores it and then fails to read the row back, so every listing of the table would fail with it — and a NaN or infinite number;
+- a change the data refuses (SQLState class 23: a reference to a row that does not exist, a required field without a value, a value already taken) becomes a `ConstraintViolationException`, a 400: the request is wrong, not the server.
+
+The JSON reader and writer refuse the same text at the edges (`JsonSyntaxException`, a 400), so a client is told before anything is sent.
+
+Every write belongs in a transaction (see [Transactions](#transactions--atomicity-and-dual-jtajdbc-mode)), and not only for atomicity: H2 renders a `RETURNING` as `SELECT ... FROM FINAL TABLE (INSERT ...)`, which, failing a foreign key in autocommit, throws and still keeps the row. In a transaction the failure rolls it back.
+
 ### JsonQuery — Declarative Bean↔Table Mapping
 
 Instead of an annotation-based ORM, the mapping is defined in code, in a static, immutable object called `QUERY`. Each repository defines its own:
@@ -611,7 +622,7 @@ All entities follow the same endpoint pattern:
 | `POST` | `/api/repo/product/fetch-by-id` | `{ id, projection }` | `Product` |
 | `GET` | `/api/repo/product/{id}` | — | `Product` (404 if it does not exist) |
 
-**Slices and the row cap.** `offset`, `limit`, `page` and `pageSize` are non-negative JSON integers; anything else is a 400. A query returns at most 1000 rows (`RowCap`): a `limit` or `pageSize` above it is refused, `pageSize` is required, and a `fetch` without `limit` that would return more is refused rather than cut short — a list cut at the cap would look complete. The same goes for the `limit`/`offset` of a projected collection.
+**Slices and the row cap.** `offset`, `limit`, `page` and `pageSize` are non-negative JSON integers; anything else is a 400. A query returns at most 1000 rows (`RowCap`, in `framework.domain.repository`): a `limit` or `pageSize` above it is refused, `pageSize` is required, and a `fetch` without `limit` that would return more is refused rather than cut short — a list cut at the cap would look complete. The same goes for the `limit`/`offset` of a projected collection. The cap is part of the repository's contract, not of the API: `ProductRepositoryImpl` applies it as the HTTP client does, so a presenter that asks for too much fails the same in every shell.
 
 > The last two exist for consumers of the API from outside. This project's HTTP client
 > does **not** use them: its `fetchById` is the interface's `default`, which builds the criterion and goes
@@ -713,6 +724,16 @@ Client mode (TeaVM):
 ```
 
 The `CartPresenter` that fetches products to display in the cart does not have a single line of code that differs between the two modes. The difference lies only in the bootstrap — in which implementation is registered in the `BEAN`.
+
+### The symmetry is checked, not assumed
+
+The same code only behaves the same if both implementations answer the same — including to what goes wrong. The contract properties (`store.tests`, package `contract`, with jqwik) generate sequences of operations per entity — inserts, updates in their three modes, deletes, lookups, searches with every criterion and slice — with values chosen to break things: text in any script, control characters, half of a surrogate pair, prices out of range, NaN, empty and binary images, ids that do not exist. Each sequence runs against the server's repository (each operation in a transaction, as the REST server runs a call) and then, from the seed again, against the HTTP client; every answer, every refusal and the final tables must match. A failure comes back reduced to the shortest sequence that still disagrees.
+
+What they established, and what keeps them passing:
+
+- **A refusal is the same on both sides.** A value no column holds, a slice out of range, a key missing where one is needed: `InvalidRequestException` in-process, 400 through REST. A body that is not JSON is a 400 too, never a 500.
+- **The image travels in the entity** (Base64, only when written or projected); `""` in a projection marks the field. An empty image is no image: both are stored as `NULL`.
+- **`User.password` holds a verifier in the repository**, and the repository refuses anything else. The REST API takes the password and stores its verifier: the one difference by design, so the properties never generate a password, and `PasswordStorageTest` covers both sides of it.
 
 ---
 

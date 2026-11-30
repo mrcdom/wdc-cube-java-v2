@@ -1,11 +1,15 @@
 package br.com.wdc.store.domain.product;
 
+import java.util.Base64;
+
 import br.com.wdc.framework.commons.serialization.EntityGraph;
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectInput;
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectOutput;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
+import br.com.wdc.framework.commons.serialization.SerializationToken;
 import br.com.wdc.framework.domain.codec.ModelCodec;
 import br.com.wdc.framework.domain.criteria.CriterionCodec;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 
 public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
@@ -17,6 +21,7 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 		if (entity.name() != null) out.name("name").value(entity.name());
 		if (entity.price() != null) out.name("price").value(entity.price());
 		if (entity.description() != null) out.name("description").value(entity.description());
+		if (entity.image() != null) out.name("image").value(Base64.getEncoder().encodeToString(entity.image()));
 		out.endObject();
 	}
 
@@ -47,6 +52,10 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 			out.name("description");
 			if (entity.description() != null) out.value(entity.description()); else out.nullValue();
 		}
+		if (projection.image() != null) {
+			out.name("image");
+			if (entity.image() != null) out.value(Base64.getEncoder().encodeToString(entity.image())); else out.nullValue();
+		}
 		out.endObject();
 	}
 
@@ -60,6 +69,7 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 		if (!java.util.Objects.equals(newEntity.name(), oldEntity.name())) projection.withName(pv.str);
 		if (!java.util.Objects.equals(newEntity.price(), oldEntity.price())) projection.withPrice(pv.f64);
 		if (!java.util.Objects.equals(newEntity.description(), oldEntity.description())) projection.withDescription(pv.str);
+		if (!java.util.Arrays.equals(newEntity.image(), oldEntity.image())) projection.withImage(pv.bin);
 		return projection;
 	}
 
@@ -73,6 +83,7 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 				case "name" -> product.withName(InputCoerceUtils.asString(in));
 				case "price" -> product.withPrice(InputCoerceUtils.asDouble(in));
 				case "description" -> product.withDescription(InputCoerceUtils.asString(in));
+				case "image" -> product.withImage(readImage(in));
 				default -> in.skipValue();
 			}
 		}
@@ -92,6 +103,7 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 				case "name" -> { entity.withName(InputCoerceUtils.asString(in)); projection.withName(pv.str); }
 				case "price" -> { entity.withPrice(InputCoerceUtils.asDouble(in)); projection.withPrice(pv.f64); }
 				case "description" -> { entity.withDescription(InputCoerceUtils.asString(in)); projection.withDescription(pv.str); }
+				case "image" -> { entity.withImage(readImage(in)); projection.withImage(pv.bin); }
 				default -> in.skipValue();
 			}
 		}
@@ -124,6 +136,22 @@ public class ProductCodec implements ModelCodec<Product, ProductCriteria> {
 			default -> { return false; }
 		}
 		return true;
+	}
+
+	/**
+	 * The image, in Base64: {@code ""} is an empty image, not none — a projection marks the field with one — and
+	 * {@code null} is none.
+	 */
+	private static byte[] readImage(ExtensibleObjectInput in) {
+		if (in.peek() == SerializationToken.NULL) {
+			in.nextNull();
+			return null;
+		}
+		try {
+			return Base64.getDecoder().decode(InputCoerceUtils.asString(in));
+		} catch (IllegalArgumentException e) {
+			throw new InvalidRequestException("image: not Base64");
+		}
 	}
 
 	@Override

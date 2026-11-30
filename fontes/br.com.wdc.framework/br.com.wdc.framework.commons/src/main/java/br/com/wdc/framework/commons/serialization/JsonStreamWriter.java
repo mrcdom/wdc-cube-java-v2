@@ -98,6 +98,7 @@ public class JsonStreamWriter implements ExtensibleObjectOutput {
 
 	@Override
 	public ExtensibleObjectOutput value(double value) {
+		requireFinite(value);
 		beforeValue();
 		sb.append(value);
 		return this;
@@ -113,12 +114,20 @@ public class JsonStreamWriter implements ExtensibleObjectOutput {
 	@Override
 	public ExtensibleObjectOutput value(Number value) {
 		if (value == null) return nullValue();
+		if (value instanceof Double || value instanceof Float) requireFinite(value.doubleValue());
 		beforeValue();
 		sb.append(value);
 		return this;
 	}
 
 	// ── Internal ──
+
+	/** JSON has no NaN nor infinity: writing one would send text no reader accepts. */
+	private static void requireFinite(double value) {
+		if (Double.isNaN(value) || Double.isInfinite(value)) {
+			throw new IllegalArgumentException("JSON has no number for " + value);
+		}
+	}
 
 	private void beforeValue() {
 		if (stackSize > 0) {
@@ -183,6 +192,11 @@ public class JsonStreamWriter implements ExtensibleObjectOutput {
 					if (c < 0x20) {
 						sb.append("\\u");
 						sb.append(String.format("%04x", (int) c));
+					} else if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(value.charAt(i + 1))) {
+						sb.append(c).append(value.charAt(++i));
+					} else if (Character.isSurrogate(c)) {
+						// half of a pair is no Unicode: the reader refuses it, and UTF-8 would turn it into '?'
+						throw new IllegalArgumentException("text with an unpaired surrogate: not Unicode");
 					} else {
 						sb.append(c);
 					}

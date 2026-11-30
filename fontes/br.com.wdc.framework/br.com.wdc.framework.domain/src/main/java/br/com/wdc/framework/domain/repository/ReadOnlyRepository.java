@@ -33,6 +33,7 @@ public interface ReadOnlyRepository<E, C, K> {
     }
 
     default Page<E> fetchPage(C criteria, int page, int pageSize) {
+        RowCap.checkPage(page, pageSize);
         var total = count(criteria);
         var items = fetch(criteria, page * pageSize, pageSize);
         return Page.of(items, page, pageSize, total);

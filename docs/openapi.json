@@ -25,7 +25,7 @@
     "description" : "Purchase line items"
   } ],
   "paths" : {
-    "/api/api/auth/challenge" : {
+    "/api/auth/challenge" : {
       "post" : {
         "tags" : [ "auth" ],
         "summary" : "Start a user's SCRAM-SHA-256 sign-in: a nonce, the salt and the iterations",
@@ -63,7 +63,7 @@
         }
       }
     },
-    "/api/api/auth/login" : {
+    "/api/auth/login" : {
       "post" : {
         "tags" : [ "auth" ],
         "summary" : "End the sign-in with the client's SCRAM proof",
@@ -111,7 +111,7 @@
         }
       }
     },
-    "/api/api/auth/refresh" : {
+    "/api/auth/refresh" : {
       "post" : {
         "tags" : [ "auth" ],
         "summary" : "Refresh the access token using a refresh token",
@@ -159,7 +159,7 @@
         }
       }
     },
-    "/api/api/auth/logout" : {
+    "/api/auth/logout" : {
       "post" : {
         "tags" : [ "auth" ],
         "summary" : "Revoke the session (invalidate the refresh token)",
@@ -197,7 +197,7 @@
         }
       }
     },
-    "/api/api/repo/product/insert" : {
+    "/api/repo/product/insert" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Insert a product",
@@ -248,7 +248,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/update" : {
+    "/api/repo/product/update" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Update a product",
@@ -299,7 +299,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/delete" : {
+    "/api/repo/product/delete" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Delete products matching criteria",
@@ -350,7 +350,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/count" : {
+    "/api/repo/product/count" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Count products matching criteria",
@@ -391,7 +391,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/fetch" : {
+    "/api/repo/product/fetch" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Fetch products matching criteria (offset/limit)",
@@ -432,7 +432,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/fetch-page" : {
+    "/api/repo/product/fetch-page" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Fetch products matching criteria (page/pageSize)",
@@ -473,7 +473,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/{id}" : {
+    "/api/repo/product/{id}" : {
       "get" : {
         "tags" : [ "product" ],
         "summary" : "Fetch a product by ID (GET)",
@@ -523,7 +523,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/fetch-by-id" : {
+    "/api/repo/product/fetch-by-id" : {
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Fetch a product by ID (POST, supports projection)",
@@ -574,7 +574,7 @@
         } ]
       }
     },
-    "/api/api/repo/product/{id}/image" : {
+    "/api/repo/product/{id}/image" : {
       "get" : {
         "tags" : [ "product" ],
         "summary" : "Get the product image",
@@ -674,7 +674,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/insert" : {
+    "/api/repo/user/insert" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Insert a user",
@@ -725,7 +725,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/update" : {
+    "/api/repo/user/update" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Update a user",
@@ -776,7 +776,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/delete" : {
+    "/api/repo/user/delete" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Delete users matching criteria",
@@ -827,7 +827,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/count" : {
+    "/api/repo/user/count" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Count users matching criteria",
@@ -868,7 +868,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/fetch" : {
+    "/api/repo/user/fetch" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Fetch users matching criteria (offset/limit)",
@@ -909,7 +909,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/fetch-page" : {
+    "/api/repo/user/fetch-page" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Fetch users matching criteria (page/pageSize)",
@@ -950,7 +950,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/{id}" : {
+    "/api/repo/user/{id}" : {
       "get" : {
         "tags" : [ "user" ],
         "summary" : "Fetch a user by ID (GET)",
@@ -1000,7 +1000,7 @@
         } ]
       }
     },
-    "/api/api/repo/user/fetch-by-id" : {
+    "/api/repo/user/fetch-by-id" : {
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Fetch a user by ID (POST, supports projection)",
@@ -1051,7 +1051,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/insert" : {
+    "/api/repo/purchase/insert" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Insert a purchase",
@@ -1102,7 +1102,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/update" : {
+    "/api/repo/purchase/update" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Update a purchase",
@@ -1153,7 +1153,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/delete" : {
+    "/api/repo/purchase/delete" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Delete purchases matching criteria",
@@ -1204,7 +1204,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/count" : {
+    "/api/repo/purchase/count" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Count purchases matching criteria",
@@ -1245,7 +1245,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/fetch" : {
+    "/api/repo/purchase/fetch" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch purchases matching criteria (offset/limit)",
@@ -1286,7 +1286,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/fetch-page" : {
+    "/api/repo/purchase/fetch-page" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch purchases matching criteria (page/pageSize)",
@@ -1327,7 +1327,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/{id}" : {
+    "/api/repo/purchase/{id}" : {
       "get" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch a purchase by ID (GET)",
@@ -1377,7 +1377,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase/fetch-by-id" : {
+    "/api/repo/purchase/fetch-by-id" : {
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch a purchase by ID (POST, supports projection)",
@@ -1428,7 +1428,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/insert" : {
+    "/api/repo/purchase-item/insert" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Insert a purchase item",
@@ -1479,7 +1479,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/update" : {
+    "/api/repo/purchase-item/update" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Update a purchase item",
@@ -1530,7 +1530,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/delete" : {
+    "/api/repo/purchase-item/delete" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Delete purchase items matching criteria",
@@ -1581,7 +1581,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/count" : {
+    "/api/repo/purchase-item/count" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Count purchase items matching criteria",
@@ -1622,7 +1622,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/fetch" : {
+    "/api/repo/purchase-item/fetch" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch purchase items matching criteria (offset/limit)",
@@ -1663,7 +1663,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/fetch-page" : {
+    "/api/repo/purchase-item/fetch-page" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch purchase items matching criteria (page/pageSize)",
@@ -1704,7 +1704,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/{id}" : {
+    "/api/repo/purchase-item/{id}" : {
       "get" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch a purchase item by ID (GET)",
@@ -1754,7 +1754,7 @@
         } ]
       }
     },
-    "/api/api/repo/purchase-item/fetch-by-id" : {
+    "/api/repo/purchase-item/fetch-by-id" : {
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch a purchase item by ID (POST, supports projection)",
@@ -2303,6 +2303,11 @@
           },
           "description" : {
             "type" : "string"
+          },
+          "image" : {
+            "type" : "string",
+            "description" : "The image (Base64), only when asked for in a projection; \"\" in a projection marks the field",
+            "format" : "byte"
           }
         },
         "description" : "Product. All fields are optional when used as a projection."

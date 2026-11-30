@@ -50,7 +50,7 @@ public class OpenApiSpecTest {
     private static final Path FONTES = Path.of("../..").toAbsolutePath().normalize();
 
     private static JsonObject spec() {
-        return JsonParser.parseString(RepositoryApiDocs.toJson("/api")).getAsJsonObject();
+        return JsonParser.parseString(RepositoryApiDocs.toJson("")).getAsJsonObject();
     }
 
     @Test
@@ -72,7 +72,7 @@ public class OpenApiSpecTest {
 
     @Test
     public void everyReferencePointsToAnExistingSchema() {
-        var json = RepositoryApiDocs.toJson("/api");
+        var json = RepositoryApiDocs.toJson("");
         var schemas = spec().getAsJsonObject("components").getAsJsonObject("schemas");
 
         var broken = new ArrayList<String>();
@@ -132,7 +132,7 @@ public class OpenApiSpecTest {
 
     @Test
     public void descriptionsAreFreeOfPlaceholders() {
-        var json = RepositoryApiDocs.toJson("/api");
+        var json = RepositoryApiDocs.toJson("");
         assertFalse("a draft marker was left in the documentation", json.contains("TODO"));
         assertFalse(json.contains("FIXME"));
     }
@@ -201,7 +201,7 @@ public class OpenApiSpecTest {
     /** Each query operation points to its entity's body, not to the generic one. */
     @Test
     public void queryOperationsPointToTheirEntityBody() {
-        var json = RepositoryApiDocs.toJson("/api");
+        var json = RepositoryApiDocs.toJson("");
 
         for (var entity : List.of("Product", "User", "Purchase", "PurchaseItem")) {
             assertTrue("missing the query body for " + entity,

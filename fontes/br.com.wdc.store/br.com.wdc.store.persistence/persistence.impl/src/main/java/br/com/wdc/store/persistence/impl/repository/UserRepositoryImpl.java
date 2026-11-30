@@ -12,6 +12,9 @@ import org.jooq.SortField;
 import org.jooq.impl.DSL;
 
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.repository.RowCap;
+import br.com.wdc.framework.domain.security.PasswordVerifiers;
+import br.com.wdc.framework.domain.security.ScramVerifier;
 import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
@@ -83,6 +86,7 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
 
     @Override
     public boolean insert(User user) {
+        requireVerifier(user.password());
         var dsl = dsl();
 
         if (user.id() == null) {
@@ -106,6 +110,16 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
         }
 
         return step.execute() > 0;
+    }
+
+    /**
+     * {@code EN_USER.PASSWORD} holds verifiers ({@link PasswordVerifiers}), never a password: whoever writes one here
+     * has already turned the password into its verifier (the REST API does it for its clients).
+     */
+    private static void requireVerifier(String password) {
+        if (password != null && ScramVerifier.parse(password) == null) {
+            throw new InvalidRequestException("the password must be stored as its verifier");
+        }
     }
 
     @Override
@@ -134,7 +148,10 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
             step.set(EN_USER.USERNAME, newBean.userName());
             hasChanges = true;
         }
-        if (changed(newBean, oldBean, projection, u -> u.password())) {
+        // The column is required: a password without a value is never written, whatever the old state says. One read
+        // here carries the verifier, one read through the API never does — the same update means the same in both.
+        if (newBean.password() != null && changed(newBean, oldBean, projection, u -> u.password())) {
+            requireVerifier(newBean.password());
             step.set(EN_USER.PASSWORD, newBean.password());
             hasChanges = true;
         }
@@ -180,21 +197,20 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
 
     @Override
     public List<User> fetch(UserCriteria criteria, int offset, int limit) {
+        var queryLimit = RowCap.queryLimit(offset, limit);
         var prjBean = projectionFrom(criteria);
 
-        return QUERY.fetchToList(prjBean, (t, q) -> {
+        return RowCap.fetched(limit, QUERY.fetchToList(prjBean, (t, q) -> {
             var cond = applyConditions(t, criteria);
             var step = q.where(cond);
 
             step.orderBy(orderingOf(t, criteria));
 
-            if (limit > 0) {
-                step.limit(limit);
-            }
+            step.limit(queryLimit);
             if (offset > 0) {
                 step.offset(offset);
             }
-        });
+        }));
     }
 
 

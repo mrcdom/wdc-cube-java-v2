@@ -3,7 +3,6 @@ package br.com.wdc.store.persistence.client;
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
-import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
 import br.com.wdc.framework.domain.codec.ModelCodec;
 import br.com.wdc.framework.domain.repository.Repository;
 
@@ -23,9 +22,8 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
 
     @Override
     public boolean insert(E entity) {
-        var writer = new JsonStreamWriter();
-        codec().writeEntity(writer, entity);
-        var responseJson = transport().postJson(basePath() + "/insert", writer.result());
+        var body = encoded(writer -> codec().writeEntity(writer, entity));
+        var responseJson = transport().postJson(basePath() + "/insert", body);
 
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
@@ -54,21 +52,21 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
         // without a projection: the fields that differ from the old state or, without it, the fields with a value
         var effectiveProjection = projection != null ? projection : codec().computeProjection(newEntity, oldEntity);
 
-        var writer = new JsonStreamWriter();
-        codec().writeEntityProjected(writer, newEntity, effectiveProjection);
+        var body = encoded(writer -> codec().writeEntityProjected(writer, newEntity, effectiveProjection));
 
-        var responseJson = transport().postJson(basePath() + "/update", writer.result());
+        var responseJson = transport().postJson(basePath() + "/update", body);
         return readSuccess(responseJson);
     }
 
     @Override
     public int delete(C criteria) {
-        var writer = new JsonStreamWriter();
-        writer.beginObject();
-        codec().writeCriteriaFields(writer, criteria);
-        writer.endObject();
+        var body = encoded(writer -> {
+            writer.beginObject();
+            codec().writeCriteriaFields(writer, criteria);
+            writer.endObject();
+        });
 
-        var responseJson = transport().postJson(basePath() + "/delete", writer.result());
+        var responseJson = transport().postJson(basePath() + "/delete", body);
         return readCount(responseJson);
     }
 

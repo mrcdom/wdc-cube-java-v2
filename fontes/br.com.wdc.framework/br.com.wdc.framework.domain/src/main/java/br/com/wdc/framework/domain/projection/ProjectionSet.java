@@ -4,6 +4,7 @@ import java.util.HashSet;
 
 import br.com.wdc.framework.commons.util.HasCriteria;
 import br.com.wdc.framework.commons.util.HasSlice;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 
 /**
  * Projection collection of a 1:N relation — carries the projected bean, the child entity's criteria and, optionally, the
@@ -43,6 +44,9 @@ public class ProjectionSet<E> extends HashSet<E> implements HasCriteria, HasSlic
 
     /** Maximum number of child rows to fetch. Order them too, or the cut is arbitrary. */
     public ProjectionSet<E> withLimit(Integer limit) {
+        if (limit != null && limit < 0) {
+            throw new InvalidRequestException("'limit' must not be negative");
+        }
         this.limit = limit;
         return this;
     }
@@ -54,6 +58,9 @@ public class ProjectionSet<E> extends HashSet<E> implements HasCriteria, HasSlic
 
     /** Child rows to skip before starting. Order them too, or the skip is arbitrary. */
     public ProjectionSet<E> withOffset(Integer offset) {
+        if (offset != null && offset < 0) {
+            throw new InvalidRequestException("'offset' must not be negative");
+        }
         this.offset = offset;
         return this;
     }
