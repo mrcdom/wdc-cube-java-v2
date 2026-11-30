@@ -6,6 +6,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
+
 /**
  * Criterion on a field: the comparison requests made and how they combine.
  *
@@ -211,9 +213,30 @@ public class Criterion<C, T> {
      * It exists for deserialization, and only for it: {@code eq(null)} adds no request, which is right for whoever
      * builds the filter from a screen, but would silently erase an {@code EQ NULL} the other side sent.
      * </p>
+     *
+     * <p>
+     * <b>A request that does not hold together is refused</b> ({@link InvalidRequestException}, 400 in the API): an
+     * operator with the wrong number of values, a {@code null} where null never compares ({@code GT}, {@code LIKE},
+     * {@code BETWEEN}…), a pattern search on a field that is not text. Kept, such a request would translate to no
+     * condition while the field still counts as set — and a {@code delete} guarded by "the key is set" would go out
+     * without a {@code WHERE}. {@code EQ}/{@code NE} with {@code null} are valid: {@code IS NULL}/{@code IS NOT NULL}.
+     * </p>
+     *
+     * @throws InvalidRequestException if the request does not hold together
      */
     public void restore(Operator operator, List<T> values) {
-        predicates.add(new Predicate<>(operator, values == null ? new ArrayList<>() : new ArrayList<>(values)));
+        var list = values == null ? new ArrayList<T>() : new ArrayList<T>(values);
+        if (!operator.accepts(list.size())) {
+            throw new InvalidRequestException(
+                    "criterion '" + name + "': " + operator + " doesn't accept " + list.size() + " value(s)");
+        }
+        if (!operator.comparesWithNull() && list.contains(null)) {
+            throw new InvalidRequestException("criterion '" + name + "': " + operator + " doesn't accept a null value");
+        }
+        if ((operator == Operator.LIKE || operator == Operator.ILIKE) && !(this instanceof TextCriterion)) {
+            throw new InvalidRequestException("criterion '" + name + "': " + operator + " only applies to text");
+        }
+        predicates.add(new Predicate<>(operator, list));
     }
 
     /** Sets the disjunction when rebuilding the criterion from the transport. */

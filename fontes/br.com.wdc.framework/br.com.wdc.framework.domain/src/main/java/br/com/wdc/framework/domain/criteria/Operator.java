@@ -51,4 +51,13 @@ public enum Operator {
     public boolean accepts(int count) {
         return arity < 0 ? count >= 0 : count == arity;
     }
+
+    /**
+     * {@code true} when a {@code null} value means something to the operator: {@code EQ}/{@code NE} null are
+     * {@code IS NULL}/{@code IS NOT NULL}, and {@code IN} may list null. For the others a comparison with null is never
+     * true.
+     */
+    public boolean comparesWithNull() {
+        return this == EQ || this == NE || this == IN;
+    }
 }

@@ -4,9 +4,9 @@ import java.util.Collection;
 
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectInput;
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectOutput;
-import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.util.HasCriteria;
 import br.com.wdc.framework.commons.util.HasSlice;
+import br.com.wdc.framework.domain.criteria.CriterionCodec;
 
 /**
  * How a <b>projected collection</b> of a 1:N relation travels.
@@ -112,6 +112,9 @@ public final class ProjectionCollectionCodec {
 
     /**
      * Reads the envelope and returns the ready projection collection — shape, criteria and slice rehydrated.
+     *
+     * @throws br.com.wdc.framework.domain.exception.InvalidRequestException if {@code limit} or {@code offset} is not a
+     *         non-negative JSON integer — negative, it reached the database as a {@code FETCH -1}
      */
     public static <E> ProjectionList<E> read(ExtensibleObjectInput in, ShapeReader<E> shapeReader,
             CriteriaReader criteriaReader) {
@@ -126,8 +129,8 @@ public final class ProjectionCollectionCodec {
             switch (in.nextName()) {
             case "shape" -> shape = shapeReader.read(in);
             case "where" -> criteria = criteriaReader.read(in);
-            case "limit" -> limit = InputCoerceUtils.asInteger(in);
-            case "offset" -> offset = InputCoerceUtils.asInteger(in);
+            case "limit" -> limit = CriterionCodec.readSliceNumber(in, "limit");
+            case "offset" -> offset = CriterionCodec.readSliceNumber(in, "offset");
             default -> in.skipValue();
             }
         }

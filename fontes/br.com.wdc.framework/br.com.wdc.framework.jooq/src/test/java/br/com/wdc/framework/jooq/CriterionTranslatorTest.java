@@ -2,6 +2,7 @@ package br.com.wdc.framework.jooq;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 import java.util.Collections;
 import java.util.List;
@@ -16,7 +17,9 @@ import org.junit.Test;
 
 import br.com.wdc.framework.domain.criteria.Criteria;
 import br.com.wdc.framework.domain.criteria.Criterion;
+import br.com.wdc.framework.domain.criteria.Operator;
 import br.com.wdc.framework.domain.criteria.TextCriterion;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 
 /** The translation of a field that applies to several columns, and of the alternative groups. */
 public class CriterionTranslatorTest {
@@ -63,8 +66,8 @@ public class CriterionTranslatorTest {
         var search = new Search().term.startingWith("a").term.containing("z");
 
         var each = DSL.or(
-                DSL.and(name.likeIgnoreCase("a%"), name.likeIgnoreCase("%z%")),
-                DSL.and(login.likeIgnoreCase("a%"), login.likeIgnoreCase("%z%")));
+                DSL.and(name.likeIgnoreCase("a%", '\\'), name.likeIgnoreCase("%z%", '\\')),
+                DSL.and(login.likeIgnoreCase("a%", '\\'), login.likeIgnoreCase("%z%", '\\')));
         assertEquals(sql(each), sql(CriterionTranslator.translateAny(List.of(name, login), search.term)));
     }
 
@@ -80,6 +83,40 @@ public class CriterionTranslatorTest {
     public void translateAny_withoutRequestOrColumns_isNull() {
         assertNull(CriterionTranslator.translateAny(List.of(name, login), new Search().term));
         assertNull(CriterionTranslator.translateAny(List.<Field<String>> of(), new Search().term.eq("x").term));
+    }
+
+    // :: requests that do not hold together
+
+    /** A criterion with a request added as is, past the rules of the fluent methods and of {@code restore}. */
+    @SafeVarargs
+    private static <T> Criterion<Search, T> raw(String name, Operator operator, T... values) {
+        return new Criterion<Search, T>(null, name) {
+            {
+                add(operator, values);
+            }
+        };
+    }
+
+    @Test
+    public void aRequestWithTheWrongNumberOfValues_isRefused_notDropped() {
+        Criterion<Search, String> criterion = raw("term", Operator.EQ);
+
+        assertThrows(IllegalArgumentException.class, () -> CriterionTranslator.translate(name, criterion));
+    }
+
+    @Test
+    public void aPatternOnAValueThatIsNotText_isRefused() {
+        Criterion<Search, Long> amount = raw("amount", Operator.LIKE, 1L);
+        Field<Long> column = DSL.field(DSL.name("amount"), SQLDataType.BIGINT);
+
+        assertThrows(InvalidRequestException.class, () -> CriterionTranslator.translate(column, amount));
+    }
+
+    @Test
+    public void aPattern_declaresItsEscape() {
+        var search = new Search().term.containing("50%");
+
+        assertEquals(sql(name.likeIgnoreCase("%50\\%%", '\\')), sql(CriterionTranslator.translate(name, search.term)));
     }
 
     // :: anyOf

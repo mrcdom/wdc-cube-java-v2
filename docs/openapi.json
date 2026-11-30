@@ -1923,9 +1923,10 @@
             "format" : "int32"
           },
           "limit" : {
+            "maximum" : 1000,
             "minimum" : 0,
             "type" : "integer",
-            "description" : "Maximum rows to return — 0 means unlimited",
+            "description" : "Maximum rows to return. Without it (or 0), the query is refused when it would return more than 1000 rows: page it with limit and offset",
             "format" : "int32"
           },
           "projection" : {
@@ -1936,6 +1937,7 @@
         "description" : "Common query parameters. Each entity's criteria fields and `orderBy` are in its own schema — `ProductCriteria`, `UserCriteria`, `PurchaseCriteria`, `PurchaseItemCriteria` — and the accepted body is the union of both."
       },
       "PageRequest" : {
+        "required" : [ "pageSize" ],
         "type" : "object",
         "properties" : {
           "page" : {
@@ -1945,6 +1947,7 @@
             "format" : "int32"
           },
           "pageSize" : {
+            "maximum" : 1000,
             "minimum" : 1,
             "type" : "integer",
             "description" : "Rows per page",
