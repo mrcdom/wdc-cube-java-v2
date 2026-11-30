@@ -80,7 +80,9 @@ Every entity has the same set:
 | POST | `/api/tx/begin` | Opens a transaction owned by the requester; returns `{txId}` |
 | POST | `/api/tx/commit` | Commits the transaction named in `X-Tx-Id` |
 | POST | `/api/tx/rollback` | Rolls it back |
-| GET | `/api/tx/status` | Coordinator counters |
+| GET | `/api/tx/status` | Its state: `open`, `committed`, `rolledback` or `unknown` — what a client whose commit response was lost asks |
+
+Without `X-Tx-Id`, `commit`, `rollback` and `status` are malformed (400).
 
 ### OpenAPI
 
@@ -90,9 +92,13 @@ Every entity has the same set:
 
 The write handlers (`insert`, `update`, `delete`, the image upload) are wrapped by `RepositoryApiRoutes.transactional(...)`, which behaves in one of three ways:
 
-- **With `X-Tx-Id`**: the write joins that client-driven remote transaction (resumed and suspended around the handler); the commit belongs to the client, through `/api/tx/commit`.
+- **With `X-Tx-Id`**: the write joins that client-driven remote transaction (resumed and suspended around the handler) as a participant; the commit belongs to the client, through `/api/tx/commit`. A write that fails halfway dooms the transaction: the client's commit then rolls back and gets 409, instead of committing what the write left behind.
 - **Without `X-Tx-Id`, while the requester has a remote transaction open**: the write is refused with 409 — the header got lost, and committing it on its own would break the block's atomicity.
 - **Otherwise**: one transaction for the request (`StoreTransactions.BEAN.get().required(...)`), so a purchase and its items commit or roll back together.
+
+The read handlers (`count`, `fetch`, `fetch-page`, `fetch-by-id`, the image) are wrapped by `RepositoryApiRoutes.reading(...)`: with `X-Tx-Id` they run in that remote transaction too — they see its own writes, and do not wait on the locks it holds; without it, as they are. On a server without remote transactions, a call with `X-Tx-Id` is refused (400): the client believes it is in a transaction, and the call would run outside it.
+
+Two requests at once in the same transaction: the second gets 409. A commit while a request is using the transaction gets 409 too; a rollback then counts at once, and the connection closes when that request is done.
 
 The owner of a remote transaction is the client context that opened it (`X-Client-Id`), within the user's namespace: `user:<userId>:<X-Client-Id>` for an authenticated requester, `anon:<X-Client-Id>` when security is off ([ADR 0031](../../../../docs/adr/0031-remote-transaction-owned-by-user-and-client.md)). A call with a `txId` this server does not know — ended, reaped, or held by another backend instance — gets 410. `RemoteTransactions.COORDINATOR` is filled by the composition root (the backend, or the tests). Details: [docs/data-layer.md → Client-Driven Remote Transactions](../../../../docs/data-layer.md#client-driven-remote-transactions-over-rest) and [docs/remote-transaction-identity-and-ownership.md](../../../../docs/remote-transaction-identity-and-ownership.md).
 

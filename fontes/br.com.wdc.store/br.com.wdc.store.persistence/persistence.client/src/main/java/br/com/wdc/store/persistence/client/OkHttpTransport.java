@@ -65,7 +65,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("POST " + path, e);
+            throw new NoResponseException("POST " + path, e);
         }
     }
 
@@ -90,7 +90,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("POST " + path, e);
+            throw new NoResponseException("POST " + path, e);
         }
     }
 
@@ -111,7 +111,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("POST " + path, e);
+            throw new NoResponseException("POST " + path, e);
         }
     }
 
@@ -133,7 +133,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("POST " + path, e);
+            throw new NoResponseException("POST " + path, e);
         }
     }
 
@@ -154,7 +154,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("GET " + path, e);
+            throw new NoResponseException("GET " + path, e);
         }
     }
 
@@ -178,7 +178,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("GET " + path, e);
+            throw new NoResponseException("GET " + path, e);
         }
     }
 
@@ -211,7 +211,7 @@ public class OkHttpTransport implements HttpTransport {
         } catch (BusinessException e) {
             throw e;
         } catch (IOException e) {
-            throw BusinessException.wrap("PUT " + path, e);
+            throw new NoResponseException("PUT " + path, e);
         }
     }
 

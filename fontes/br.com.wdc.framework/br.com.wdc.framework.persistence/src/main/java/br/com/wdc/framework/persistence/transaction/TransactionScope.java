@@ -53,7 +53,10 @@ public final class TransactionScope implements AutoCloseable {
     private final Boolean jdbcOldAutoCommit;
     /** Non-null only in JTA owner mode — Narayana transaction, for suspend/resume. */
     private Transaction jtaTransaction;
-    private boolean rollbackOnly;
+    /** Rollback requested ({@link #setRollbackOnly()}): the owner rolls back without throwing. Only the owner's counts. */
+    private volatile boolean rollbackOnly;
+    /** Doomed by a call inside it that failed ({@link #markFailed()}): the owner rolls back and its caller is told. */
+    private volatile boolean failed;
     private boolean closed;
     /** Tasks for after the commit; only the owner's queue counts (participants hand them to it). */
     private final AfterCommitTasks afterCommitTasks = new AfterCommitTasks();
@@ -192,24 +195,28 @@ public final class TransactionScope implements AutoCloseable {
         return connection;
     }
 
+    /** Whether the owner's {@link #close()} will roll back: rollback requested, or a call inside it failed. */
     public boolean isRollbackOnly() {
-        if (owner) {
-            return rollbackOnly;
-        }
-        var cur = current();
-        return cur != null && cur.rollbackOnly;
+        return root.rollbackOnly || root.failed;
     }
 
-    /** Marks the current transaction for rollback (one-way). The commit is not executed on the owner's close. */
+    /** Marks the transaction for rollback (one-way). The commit is not executed on the owner's close. */
     public void setRollbackOnly() {
-        if (owner) {
-            this.rollbackOnly = true;
-        } else {
-            var current = CURRENT.get();
-            if (current != null) {
-                current.rollbackOnly = true;
-            }
-        }
+        root.rollbackOnly = true;
+    }
+
+    /**
+     * Dooms the transaction because a call inside it failed (one-way). Like {@link #setRollbackOnly()}, the owner's
+     * {@link #close()} rolls back; unlike it, whoever opened the transaction is told ({@code TransactionServiceImpl}
+     * throws, the remote commit is refused).
+     */
+    public void markFailed() {
+        root.failed = true;
+    }
+
+    /** Whether a call inside this physical transaction failed ({@link #markFailed()}). */
+    public boolean isFailed() {
+        return root.failed;
     }
 
     /** Whether this frame owns the physical transaction (commits or rolls back in {@link #close()}). */
@@ -246,7 +253,7 @@ public final class TransactionScope implements AutoCloseable {
 
     /**
      * Closes the frame. Participant: no-op (the connection belongs to the owner). Owner: commits (or rolls back if
-     * marked) and closes the connection.
+     * marked or doomed) and closes the connection.
      */
     @Override
     public void close() throws SQLException {
@@ -277,7 +284,7 @@ public final class TransactionScope implements AutoCloseable {
     private void commitOrRollbackJta() throws SQLException {
         var tm = JtaTransactionManager.get();
         try {
-            if (rollbackOnly || isMarkedRollback(tm)) {
+            if (rollbackOnly || failed || isMarkedRollback(tm)) {
                 tm.rollback();
             } else {
                 tm.commit();
@@ -290,7 +297,7 @@ public final class TransactionScope implements AutoCloseable {
 
     private void commitOrRollbackJdbc() throws SQLException {
         try {
-            if (rollbackOnly) {
+            if (rollbackOnly || failed) {
                 connection.rollback();
             } else {
                 connection.commit();

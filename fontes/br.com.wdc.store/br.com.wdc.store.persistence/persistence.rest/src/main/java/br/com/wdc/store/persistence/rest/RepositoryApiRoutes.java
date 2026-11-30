@@ -10,7 +10,9 @@ import br.com.wdc.framework.domain.transaction.UnknownTransactionException;
 import br.com.wdc.store.domain.StoreTransactions;
 import br.com.wdc.store.persistence.rest.doc.RepositoryApiDocs;
 import br.com.wdc.store.persistence.rest.security.SecurityFilter;
+import br.com.wdc.framework.domain.transaction.TransactionService;
 import io.javalin.config.JavalinConfig;
+import io.javalin.http.Context;
 import io.javalin.http.Handler;
 
 /**
@@ -100,31 +102,43 @@ public final class RepositoryApiRoutes {
     }
 
     /**
+     * Wraps a <b>read</b> handler: with {@value TxApiController#TX_HEADER}, it runs in that remote transaction (it sees
+     * the transaction's own writes, and does not wait on the locks the transaction holds); without it, as it is.
+     */
+    static Handler reading(Handler delegate) {
+        return ctx -> {
+            var txId = txIdOf(ctx);
+            if (txId != null) {
+                inRemoteTransaction(ctx, txId, delegate);
+                return;
+            }
+            delegate.handle(ctx);
+        };
+    }
+
+    /**
      * Wraps a <b>write</b> handler in a transaction ({@code TransactionService.required}), so that multiple statements
      * (e.g. purchase + items) commit/roll back atomically. On normal return it commits; on exception it rolls back and
      * rethrows the <b>original</b> exception (type preserved), so that Javalin's exception mappers keep working. If no
      * {@link TransactionService} is registered, it runs directly.
+     *
+     * <p>
+     * With {@value TxApiController#TX_HEADER}, it runs in that remote transaction instead, without finishing it: the
+     * boundary belongs to the client.
+     * </p>
      */
     static Handler transactional(Handler delegate) {
         return ctx -> {
-            var txId = ctx.header(TxApiController.TX_HEADER);
-            var coordinator = RemoteTransactions.COORDINATOR.get();
-
-            // Client-driven remote transaction: joins the txId's tx (resume/suspend) without committing —
-            // the boundary (commit/rollback) belongs to the client, via TxApiController.
-            if (txId != null && !txId.isBlank() && coordinator != null) {
-                coordinator.resume(txId, TxApiController.currentOwnerKey(ctx));
-                try {
-                    delegate.handle(ctx);
-                } finally {
-                    coordinator.suspend(txId);
-                }
+            var txId = txIdOf(ctx);
+            if (txId != null) {
+                inRemoteTransaction(ctx, txId, delegate);
                 return;
             }
 
             // No txId, but the requester has an open remote transaction: the X-Tx-Id header got lost on the way.
             // Reject instead of autocommitting this write outside the transaction (which would leave an orphan record,
             // breaking the block's atomicity). Server-side defense of the client's propagation.
+            var coordinator = RemoteTransactions.COORDINATOR.get();
             if (coordinator != null) {
                 var owner = TxApiController.currentOwnerKey(ctx);
                 if (owner != null && coordinator.hasOpenTransactionForOwner(owner)) {
@@ -134,20 +148,70 @@ public final class RepositoryApiRoutes {
             }
 
             // No txId: per-request transaction (isolated atomic write).
-            var tx = StoreTransactions.BEAN.get();
-            if (tx == null) {
-                delegate.handle(ctx);
-                return;
-            }
+            runRequired(ctx, delegate);
+        };
+    }
+
+    private static String txIdOf(Context ctx) {
+        var txId = ctx.header(TxApiController.TX_HEADER);
+        return txId == null || txId.isBlank() ? null : txId;
+    }
+
+    /**
+     * Client-driven remote transaction: joins the txId's transaction (resume/suspend) without finishing it — the
+     * boundary (commit/rollback) belongs to the client, via {@link TxApiController}. The handler runs as a participant,
+     * so a request that fails halfway dooms the transaction: what it wrote before failing is not committed by the
+     * client's commit, which is refused.
+     *
+     * <p>
+     * On a server without remote transactions the header is refused (400): the client believes it is in a transaction,
+     * and the request would run outside it.
+     * </p>
+     */
+    private static void inRemoteTransaction(Context ctx, String txId, Handler delegate) throws Exception {
+        var coordinator = RemoteTransactions.COORDINATOR.get();
+        if (coordinator == null) {
+            throw new InvalidRequestException(
+                    TxApiController.TX_HEADER + " sent to a server without remote transactions");
+        }
+        coordinator.resume(txId, TxApiController.currentOwnerKey(ctx));
+        try {
+            runRequired(ctx, delegate);
+        } finally {
+            coordinator.suspend(txId);
+        }
+    }
+
+    /** Runs the handler in {@code required}: its own transaction, or a participant of the one resumed on the thread. */
+    private static void runRequired(Context ctx, Handler delegate) throws Exception {
+        var tx = StoreTransactions.BEAN.get();
+        if (tx == null) {
+            delegate.handle(ctx);
+            return;
+        }
+        try {
             tx.required(t -> {
                 try {
                     delegate.handle(ctx);
                 } catch (RuntimeException e) {
                     throw e;
                 } catch (Exception e) {
-                    throw new RuntimeException(e);
+                    throw new CheckedFailure(e);
                 }
             });
-        };
+        } catch (CheckedFailure e) {
+            throw e.checked;
+        }
+    }
+
+    /** Carries a handler's checked exception through the transaction, which rethrows it as it was. */
+    private static final class CheckedFailure extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        final Exception checked;
+
+        CheckedFailure(Exception checked) {
+            super(checked);
+            this.checked = checked;
+        }
     }
 }

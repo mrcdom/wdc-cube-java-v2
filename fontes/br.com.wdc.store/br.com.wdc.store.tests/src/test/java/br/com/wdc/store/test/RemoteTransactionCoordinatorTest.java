@@ -1,0 +1,249 @@
+package br.com.wdc.store.test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.AfterClass;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import br.com.wdc.framework.domain.exception.TransactionConflictException;
+import br.com.wdc.framework.domain.transaction.TransactionSystemException;
+import br.com.wdc.framework.domain.transaction.UnknownTransactionException;
+import br.com.wdc.framework.persistence.transaction.JtaTransactionManager;
+import br.com.wdc.framework.persistence.transaction.RemoteTransactionCoordinatorImpl;
+import br.com.wdc.framework.persistence.transaction.RemoteTransactionOptions;
+import br.com.wdc.framework.persistence.transaction.TransactionScope;
+import br.com.wdc.framework.persistence.transaction.TransactionServiceImpl;
+
+/**
+ * The {@link RemoteTransactionCoordinatorImpl} and the {@link TransactionServiceImpl} in JDBC mode: what happens when a
+ * request is using the transaction, when a call inside it failed, and when nobody comes back to it.
+ */
+public class RemoteTransactionCoordinatorTest {
+
+    private static JdbcDataSource dataSource;
+    private static TransactionServiceImpl service;
+    private RemoteTransactionCoordinatorImpl coordinator;
+
+    @BeforeClass
+    public static void setUpClass() throws Exception {
+        JtaTransactionManager.BEAN.set(null);
+        dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:rtx-jdbc;DB_CLOSE_DELAY=-1");
+        dataSource.setUser("sa");
+        try (var conn = dataSource.getConnection(); var st = conn.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS RTX (id INT PRIMARY KEY)");
+        }
+        service = new TransactionServiceImpl(() -> dataSource);
+    }
+
+    @AfterClass
+    public static void tearDownClass() throws Exception {
+        try (var conn = dataSource.getConnection(); var st = conn.createStatement()) {
+            st.execute("DROP TABLE RTX");
+        }
+    }
+
+    @Before
+    public void setUp() throws Exception {
+        coordinator = new RemoteTransactionCoordinatorImpl(() -> dataSource);
+        try (var conn = dataSource.getConnection(); var st = conn.createStatement()) {
+            st.execute("DELETE FROM RTX");
+        }
+    }
+
+    // :: in use by a request
+
+    @Test
+    public void aSecondRequestAtOnce_isAConflict() {
+        var txId = coordinator.begin("o");
+        coordinator.resume(txId, "o");
+        try {
+            var error = onThread(() -> coordinator.resume(txId, "o"));
+            assertTrue("expected a conflict, got " + error, error instanceof TransactionConflictException);
+        } finally {
+            coordinator.suspend(txId);
+            coordinator.rollback(txId, "o");
+        }
+    }
+
+    @Test
+    public void aCommitWhileARequestUsesTheTransaction_isAConflict() {
+        var txId = coordinator.begin("o");
+        coordinator.resume(txId, "o");
+        try {
+            insert(1);
+            var error = onThread(() -> coordinator.commit(txId, "o"));
+            assertTrue("expected a conflict, got " + error, error instanceof TransactionConflictException);
+            insert(2); // the request goes on, on its connection
+        } finally {
+            coordinator.suspend(txId);
+        }
+        coordinator.commit(txId, "o");
+        assertEquals(2, count());
+    }
+
+    /**
+     * A rollback while a request uses the transaction (the client gave up on it) counts at once, but the connection
+     * closes only when the request lets go of it: not under its running statement.
+     */
+    @Test
+    public void aRollbackWhileARequestUsesTheTransaction_closesItWhenTheRequestLetsGo() {
+        var txId = coordinator.begin("o");
+        coordinator.resume(txId, "o");
+        insert(1);
+
+        assertNull("the rollback is accepted", onThread(() -> coordinator.rollback(txId, "o")));
+        assertEquals("rolledback", coordinator.status(txId, "o"));
+        assertNull("no other request joins it",
+                onThread(() -> assertThrows(UnknownTransactionException.class, () -> coordinator.resume(txId, "o"))));
+
+        insert(2); // the running request still has its connection
+        coordinator.suspend(txId);
+
+        assertNull("the thread lets go of the transaction", TransactionScope.current());
+        assertEquals("rolled back", 0, count());
+        assertEquals(0, coordinator.stats().openNow());
+    }
+
+    @Test
+    public void suspend_alwaysLetsGoOfTheThread() {
+        var txId = coordinator.begin("o");
+        coordinator.resume(txId, "o");
+        onThread(() -> coordinator.rollback(txId, "o"));
+
+        coordinator.suspend(txId);
+        coordinator.suspend("no-such-transaction");
+
+        assertNull(TransactionScope.current());
+    }
+
+    // :: a call inside the transaction failed
+
+    /** A request failed inside the transaction: its commit rolls back and says so (409), instead of answering success. */
+    @Test
+    public void theCommitOfADoomedTransaction_rollsBackAndIsAConflict() {
+        var txId = coordinator.begin("o");
+        coordinator.resume(txId, "o");
+        try {
+            service.required(tx -> {
+                insert(1);
+                throw new IllegalStateException("the request failed halfway");
+            });
+        } catch (IllegalStateException expected) {
+            // the request answered its error
+        } finally {
+            coordinator.suspend(txId);
+        }
+
+        assertThrows(TransactionConflictException.class, () -> coordinator.commit(txId, "o"));
+        assertEquals("rolledback", coordinator.status(txId, "o"));
+        assertEquals(0, count());
+    }
+
+    /** Locally too: a participant that failed and was caught dooms the transaction, and its owner throws. */
+    @Test
+    public void aParticipantThatFails_doomsTheLocalTransaction() {
+        var ran = new AtomicReference<String>();
+        assertThrows(TransactionSystemException.class, () -> service.required(outer -> {
+            try {
+                service.required(inner -> {
+                    insert(1);
+                    throw new IllegalStateException("boom");
+                });
+            } catch (IllegalStateException caughtAndIgnored) {
+                // the caller carries on
+            }
+            assertTrue(outer.isRollbackOnly());
+            service.afterCommit(() -> ran.set("after commit"));
+        }));
+
+        assertEquals(0, count());
+        assertNull("no afterCommit for a rollback", ran.get());
+        assertNull(TransactionScope.current());
+    }
+
+    @Test
+    public void setRollbackOnly_rollsBackWithoutThrowing() {
+        service.required(tx -> {
+            insert(1);
+            tx.setRollbackOnly();
+        });
+        assertEquals(0, count());
+    }
+
+    // :: abandoned
+
+    /** The sweep runs on its own, not only when someone opens another transaction. */
+    @Test
+    public void theReaper_sweepsAbandonedTransactionsOnItsOwn() throws Exception {
+        var quick = new RemoteTransactionCoordinatorImpl(() -> dataSource,
+                RemoteTransactionOptions.defaults()
+                        .withIdleTimeoutMs(50L));
+        var executor = Executors.newSingleThreadScheduledExecutor();
+        try (var reaper = quick.startReaper(executor, 20L)) {
+            var txId = quick.begin("o");
+            var deadline = System.currentTimeMillis() + 5_000L;
+            while (quick.exists(txId) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20L);
+            }
+            assertFalse("the abandoned transaction was rolled back", quick.exists(txId));
+            assertEquals("rolledback", quick.status(txId, "o"));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+
+    private static void insert(int id) {
+        try (var ps = TransactionScope.current()
+                .connection()
+                .prepareStatement("INSERT INTO RTX (id) VALUES (?)")) {
+            ps.setInt(1, id);
+            ps.executeUpdate();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static int count() {
+        try (var conn = dataSource.getConnection();
+                var st = conn.createStatement();
+                var rs = st.executeQuery("SELECT COUNT(*) FROM RTX")) {
+            rs.next();
+            return rs.getInt(1);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** Runs on another thread — another request — and returns what it threw, or {@code null}. */
+    private static Throwable onThread(Runnable task) {
+        var error = new AtomicReference<Throwable>();
+        var thread = new Thread(() -> {
+            try {
+                task.run();
+            } catch (Throwable t) {
+                error.set(t);
+            }
+        });
+        thread.start();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+        return error.get();
+    }
+}

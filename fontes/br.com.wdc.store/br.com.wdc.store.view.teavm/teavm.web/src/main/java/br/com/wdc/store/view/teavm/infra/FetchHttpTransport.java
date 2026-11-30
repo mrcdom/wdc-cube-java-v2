@@ -15,6 +15,7 @@ import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.store.i18n.StoreMessages;
 import br.com.wdc.store.persistence.client.HttpFailure;
+import br.com.wdc.store.persistence.client.NoResponseException;
 import br.com.wdc.store.view.teavm.commons.I18n;
 
 /**
@@ -229,7 +230,7 @@ public class FetchHttpTransport implements HttpTransport {
 
 	private static void handleConnectionRefused() {
 		showDialog(I18n.text(StoreMessages.ERROR_CONNECTION));
-		throw new BusinessException("Server unavailable");
+		throw new NoResponseException("Server unavailable");
 	}
 
 	private static void handleSessionExpired() {

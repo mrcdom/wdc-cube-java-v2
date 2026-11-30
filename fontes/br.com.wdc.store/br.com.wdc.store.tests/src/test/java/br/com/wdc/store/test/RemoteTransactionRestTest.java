@@ -4,26 +4,45 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExternalResource;
 
+import br.com.wdc.framework.commons.http.HttpTransport;
+import br.com.wdc.framework.domain.exception.BusinessException;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.exception.TransactionConflictException;
+import br.com.wdc.framework.domain.transaction.TransactionContext;
+import br.com.wdc.framework.domain.transaction.TransactionService;
+import br.com.wdc.framework.domain.transaction.TransactionSystemException;
 import br.com.wdc.framework.domain.transaction.UnknownTransactionException;
 import br.com.wdc.store.domain.product.Product;
-import br.com.wdc.store.scripts.sgbd.DBReset;
+import br.com.wdc.store.domain.product.ProductCodec;
+import br.com.wdc.store.domain.product.ProductCriteria;
+import br.com.wdc.store.domain.purchase.Purchase;
+import br.com.wdc.store.domain.purchase.PurchaseCriteria;
+import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
+import br.com.wdc.store.domain.user.User;
+import br.com.wdc.store.persistence.client.HttpProductRepository;
+import br.com.wdc.store.persistence.client.NoResponseException;
 import br.com.wdc.store.persistence.client.OkHttpTransport;
 import br.com.wdc.store.persistence.client.RestTransactionService;
+import br.com.wdc.store.persistence.rest.RemoteTransactions;
+import br.com.wdc.store.scripts.sgbd.DBReset;
 import br.com.wdc.store.test.util.ResetDatabaseRule;
 import br.com.wdc.store.test.util.TestEnvironment;
 
@@ -187,5 +206,248 @@ public class RemoteTransactionRestTest {
                 .send(request, HttpResponse.BodyHandlers.ofString());
 
         assertEquals(410, response.statusCode());
+    }
+
+    // :: reads
+
+    /** A read that carries the transaction's id runs in it: it sees what the transaction wrote. */
+    @Test
+    public void aReadInsideTheTransaction_seesItsWrites() {
+        var p = product("rtx-read-own-write");
+
+        tx().required(t -> {
+            env.productRepo().insert(p);
+            assertNotNull("fetch by id inside the transaction", env.productRepo().fetchById(p.id(), null));
+            assertEquals("count inside the transaction", 1, env.productRepo().count(productNamed(p.name())));
+        });
+    }
+
+    private static ProductCriteria productNamed(String name) {
+        return new ProductCriteria()
+                .withName(name);
+    }
+
+    // :: a failure inside the transaction
+
+    /**
+     * A block that joined the transaction and failed dooms it, even when its caller catches the exception and carries
+     * on: the owner rolls back and throws, instead of reporting as done a write that was undone.
+     */
+    @Test
+    public void aParticipantThatFails_doomsTheTransaction() {
+        for (var join : List.<Joiner>of(TransactionService::required, TransactionService::mandatory,
+                TransactionService::supports)) {
+            var p = product("rtx-doomed");
+            var service = tx();
+            try {
+                service.required(outer -> {
+                    try {
+                        join.run(service, inner -> {
+                            env.productRepo().insert(p);
+                            throw new IllegalStateException("boom");
+                        });
+                    } catch (IllegalStateException caughtAndIgnored) {
+                        // the caller carries on
+                    }
+                    assertTrue("the transaction is doomed", outer.isRollbackOnly());
+                });
+                fail("the owner of a doomed transaction must throw");
+            } catch (TransactionSystemException expected) {
+                // expected
+            }
+            assertNull("the participant's write was rolled back", env.productRepo().fetchById(p.id(), null));
+        }
+    }
+
+    private interface Joiner {
+        void run(TransactionService service, java.util.function.Consumer<TransactionContext> work);
+    }
+
+    /** setRollbackOnly still rolls back without throwing. */
+    @Test
+    public void setRollbackOnly_doesNotThrow() {
+        tx().required(TransactionContext::setRollbackOnly);
+    }
+
+    /**
+     * A request that fails halfway inside the transaction (the purchase is written, its item is not) dooms it: the
+     * client that catches the failure and commits gets a conflict, and nothing stays written.
+     */
+    @Test
+    public void aRequestThatFailsInsideTheTransaction_doomsIt() {
+        var before = env.purchaseRepo().count(new PurchaseCriteria());
+        var purchase = new Purchase()
+                .withBuyDate(java.time.OffsetDateTime.now())
+                .withUser(new User()
+                        .withId(DBReset.JOHN_DOE_ID))
+                .withItems(List.of(new PurchaseItem()
+                        .withAmount(1)
+                        .withPrice(1.0)
+                        .withProduct(new Product()
+                                .withId(987_654_321L))));
+
+        try {
+            tx().required(t -> {
+                try {
+                    env.purchaseRepo().insert(purchase);
+                    fail("an item of a product that does not exist must fail");
+                } catch (BusinessException caughtAndIgnored) {
+                    // the client carries on and commits
+                }
+            });
+            fail("the commit of a doomed transaction must not succeed");
+        } catch (TransactionConflictException expected) {
+            // expected: 409
+        }
+
+        assertEquals("no purchase without its items", before, env.purchaseRepo().count(new PurchaseCriteria()));
+    }
+
+    // :: malformed requests
+
+    /** commit, rollback and status without the X-Tx-Id header are malformed: 400. */
+    @Test
+    public void finishingWithoutTheHeader_isABadRequest() throws Exception {
+        for (var path : List.of("/api/tx/commit", "/api/tx/rollback")) {
+            var request = HttpRequest.newBuilder(URI.create(env.baseUrl() + path))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build();
+            assertEquals(path, 400, send(request).statusCode());
+        }
+        var status = HttpRequest.newBuilder(URI.create(env.baseUrl() + "/api/tx/status"))
+                .GET()
+                .build();
+        assertEquals("/api/tx/status", 400, send(status).statusCode());
+    }
+
+    /** Two requests at once in the same transaction: the second is a conflict (409), not a server error. */
+    @Test
+    public void aTransactionInUse_isAConflict() {
+        var coordinator = RemoteTransactions.COORDINATOR.get();
+        var txId = coordinator.begin(null);
+        coordinator.resume(txId, null); // a request holds it
+        try {
+            coordinator.resume(txId, null);
+            fail("a second request in the same transaction must conflict");
+        } catch (TransactionConflictException expected) {
+            // expected
+        } finally {
+            coordinator.suspend(txId);
+            coordinator.rollback(txId, null);
+        }
+    }
+
+    /**
+     * X-Tx-Id on a server without remote transactions: the client believes it is in a transaction, so the request
+     * is refused (400) instead of running outside it — a read and a write alike.
+     */
+    @Test
+    public void aTransactionHeader_onAServerWithoutRemoteTransactions_isABadRequest() {
+        var coordinator = RemoteTransactions.COORDINATOR.getAndSet(null);
+        var transport = new OkHttpTransport(env.baseUrl());
+        transport.setTransactionIdSupplier(() -> "some-transaction");
+        try {
+            var repo = new HttpProductRepository(transport, new ProductCodec());
+            assertThrows(InvalidRequestException.class, () -> repo.insert(product("rtx-no-coordinator")));
+            assertThrows(InvalidRequestException.class, () -> repo.fetchById(DBReset.COFFEE_MAKER_ID, null));
+        } finally {
+            RemoteTransactions.COORDINATOR.set(coordinator);
+        }
+    }
+
+    // :: a commit whose response is lost
+
+    /** The commit went through but its response was lost: the client asks the server, and the block succeeds. */
+    @Test
+    public void aLostCommitResponse_isRecognisedAsCommitted() {
+        var p = product("rtx-lost-response");
+        var ran = new ArrayList<String>();
+        var service = new RestTransactionService(new LosingTransport(env.transport(), true));
+
+        service.required(t -> {
+            env.productRepo().insert(p);
+            service.afterCommit(() -> ran.add("after commit"));
+        });
+
+        assertNotNull("committed", env.productRepo().fetchById(p.id(), null));
+        assertEquals(List.of("after commit"), ran);
+    }
+
+    /** The commit request itself was lost: the transaction is still open, so the client rolls it back and fails. */
+    @Test
+    public void aLostCommitRequest_rollsBackAndFails() {
+        var p = product("rtx-lost-request");
+        var service = new RestTransactionService(new LosingTransport(env.transport(), false));
+
+        try {
+            service.required(t -> env.productRepo().insert(p));
+            fail("a commit that did not reach the server must fail");
+        } catch (NoResponseException expected) {
+            // expected
+        }
+
+        assertNull("rolled back", env.productRepo().fetchById(p.id(), null));
+    }
+
+    /** A transport that loses the commit: its response ({@code delivered}), or the request itself. */
+    private static final class LosingTransport implements HttpTransport {
+        private final HttpTransport delegate;
+        private final boolean delivered;
+
+        LosingTransport(HttpTransport delegate, boolean delivered) {
+            this.delegate = delegate;
+            this.delivered = delivered;
+        }
+
+        @Override
+        public void setTransactionIdSupplier(Supplier<String> txIdSupplier) {
+            delegate.setTransactionIdSupplier(txIdSupplier);
+        }
+
+        @Override
+        public String postJson(String path, String body) {
+            if (path.equals("/api/tx/commit")) {
+                if (delivered) {
+                    delegate.postJson(path, body);
+                }
+                throw new NoResponseException("POST " + path, new java.io.IOException("connection reset"));
+            }
+            return delegate.postJson(path, body);
+        }
+
+        @Override
+        public String postJsonNullable(String path, String body) {
+            return delegate.postJsonNullable(path, body);
+        }
+
+        @Override
+        public String postJsonPublic(String path, String body) {
+            return delegate.postJsonPublic(path, body);
+        }
+
+        @Override
+        public String postJsonWithAuth(String path, String body, String token) {
+            return delegate.postJsonWithAuth(path, body, token);
+        }
+
+        @Override
+        public String getJson(String path) {
+            return delegate.getJson(path);
+        }
+
+        @Override
+        public byte[] getBytes(String path) {
+            return delegate.getBytes(path);
+        }
+
+        @Override
+        public boolean putBytes(String path, byte[] data) {
+            return delegate.putBytes(path, data);
+        }
+    }
+
+    private static HttpResponse<String> send(HttpRequest request) throws Exception {
+        return HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 }

@@ -11,7 +11,8 @@ public record RemoteTransactionOptions(
         long maxLifetimeMs,
         long outcomeRetentionMs,
         int maxOpen,
-        int maxOpenPerOwner) {
+        int maxOpenPerOwner,
+        long reapIntervalMs) {
 
     /** All parameters at the coordinator's defaults. */
     public static RemoteTransactionOptions defaults() {
@@ -20,7 +21,8 @@ public record RemoteTransactionOptions(
                 RemoteTransactionCoordinatorImpl.DEFAULT_MAX_LIFETIME_MS,
                 RemoteTransactionCoordinatorImpl.DEFAULT_OUTCOME_RETENTION_MS,
                 RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN,
-                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN_PER_OWNER);
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN_PER_OWNER,
+                RemoteTransactionCoordinatorImpl.DEFAULT_REAP_INTERVAL_MS);
     }
 
     /**
@@ -35,22 +37,32 @@ public record RemoteTransactionOptions(
                 config.getInt(base + "maxLifetimeSeconds", (int) (d.maxLifetimeMs / 1000)) * 1000L,
                 config.getInt(base + "outcomeRetentionSeconds", (int) (d.outcomeRetentionMs / 1000)) * 1000L,
                 config.getInt(base + "maxOpen", d.maxOpen),
-                config.getInt(base + "maxOpenPerOwner", d.maxOpenPerOwner));
+                config.getInt(base + "maxOpenPerOwner", d.maxOpenPerOwner),
+                config.getInt(base + "reapIntervalSeconds", (int) (d.reapIntervalMs / 1000)) * 1000L);
     }
 
     public RemoteTransactionOptions withIdleTimeoutMs(long v) {
-        return new RemoteTransactionOptions(v, maxLifetimeMs, outcomeRetentionMs, maxOpen, maxOpenPerOwner);
+        return new RemoteTransactionOptions(v, maxLifetimeMs, outcomeRetentionMs, maxOpen, maxOpenPerOwner,
+                reapIntervalMs);
     }
 
     public RemoteTransactionOptions withMaxLifetimeMs(long v) {
-        return new RemoteTransactionOptions(idleTimeoutMs, v, outcomeRetentionMs, maxOpen, maxOpenPerOwner);
+        return new RemoteTransactionOptions(idleTimeoutMs, v, outcomeRetentionMs, maxOpen, maxOpenPerOwner,
+                reapIntervalMs);
     }
 
     public RemoteTransactionOptions withMaxOpen(int v) {
-        return new RemoteTransactionOptions(idleTimeoutMs, maxLifetimeMs, outcomeRetentionMs, v, maxOpenPerOwner);
+        return new RemoteTransactionOptions(idleTimeoutMs, maxLifetimeMs, outcomeRetentionMs, v, maxOpenPerOwner,
+                reapIntervalMs);
     }
 
     public RemoteTransactionOptions withMaxOpenPerOwner(int v) {
-        return new RemoteTransactionOptions(idleTimeoutMs, maxLifetimeMs, outcomeRetentionMs, maxOpen, v);
+        return new RemoteTransactionOptions(idleTimeoutMs, maxLifetimeMs, outcomeRetentionMs, maxOpen, v,
+                reapIntervalMs);
+    }
+
+    public RemoteTransactionOptions withReapIntervalMs(long v) {
+        return new RemoteTransactionOptions(idleTimeoutMs, maxLifetimeMs, outcomeRetentionMs, maxOpen,
+                maxOpenPerOwner, v);
     }
 }

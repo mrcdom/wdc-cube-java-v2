@@ -2,7 +2,7 @@ package br.com.wdc.store.persistence.rest;
 
 import java.util.Map;
 
-import br.com.wdc.framework.domain.exception.AccessDeniedException;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.security.SecurityContext;
 import br.com.wdc.framework.persistence.transaction.RemoteTransactionCoordinator;
 import br.com.wdc.store.persistence.rest.security.SecurityEnforcer;
@@ -14,7 +14,7 @@ import io.javalin.http.Context;
  *
  * <p>
  * The client opens a transaction ({@code begin} → {@code txId}), sends the {@code txId} in the {@value #TX_HEADER} header
- * on subsequent write calls (which join the same physical transaction on the server) and finishes with
+ * on subsequent calls, reads and writes (which join the same physical transaction on the server) and finishes with
  * {@code commit} or {@code rollback}.
  * </p>
  *
@@ -94,7 +94,7 @@ public final class TxApiController {
     private static String txIdHeader(Context ctx) {
         var txId = ctx.header(TX_HEADER);
         if (txId == null || txId.isBlank()) {
-            throw new AccessDeniedException("Missing " + TX_HEADER + " header");
+            throw new InvalidRequestException("Missing " + TX_HEADER + " header");
         }
         return txId;
     }

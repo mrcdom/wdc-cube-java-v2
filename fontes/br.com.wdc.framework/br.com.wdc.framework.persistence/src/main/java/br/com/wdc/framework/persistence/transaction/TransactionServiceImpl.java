@@ -30,6 +30,13 @@ import br.com.wdc.framework.domain.transaction.TransactionSystemException;
  * </p>
  *
  * <p>
+ * <b>A participant that fails dooms the transaction</b>, even if its caller catches the exception and carries on: the
+ * owner rolls back and throws {@link TransactionSystemException} instead of returning the block's result, which would
+ * report as done a write that was undone. Only an explicit {@link TransactionContext#setRollbackOnly()} rolls back
+ * without throwing.
+ * </p>
+ *
+ * <p>
  * {@link #afterCommit} stores the task in the owner of the physical transaction ({@link TransactionScope}); the owner's
  * frame runs the tasks after its commit, once the connection is returned and with no transaction current.
  * </p>
@@ -40,6 +47,8 @@ import br.com.wdc.framework.domain.transaction.TransactionSystemException;
  * </p>
  */
 public final class TransactionServiceImpl implements TransactionService {
+
+    static final String PARTICIPANT_FAILED = "The transaction was rolled back: a call inside it failed.";
 
     /** Handle given to {@code work}; reads the state of the ambient transaction. */
     private static final TransactionContext HANDLE = new AmbientContext();
@@ -159,16 +168,16 @@ public final class TransactionServiceImpl implements TransactionService {
 
     /**
      * Runs {@code work} in the transaction frame: commits on success (only the owner commits; a participant is a
-     * no-op), rolls back on exception (rethrown) and closes the frame. After the owner's commit, runs the tasks
-     * scheduled with {@link #afterCommit}.
+     * no-op), dooms the transaction on exception (rethrown) and closes the frame. The owner of a doomed transaction
+     * throws after rolling back. After the owner's commit, runs the tasks scheduled with {@link #afterCommit}.
      */
     private static <T> T finish(TransactionScope jdbcTx,
             Function<TransactionContext, T> work) {
         T result;
         try {
             result = work.apply(HANDLE);
-        } catch (RuntimeException e) {
-            jdbcTx.setRollbackOnly();
+        } catch (RuntimeException | Error e) {
+            jdbcTx.markFailed();
             closeSwallowing(jdbcTx, e);
             throw e;
         }
@@ -176,6 +185,10 @@ public final class TransactionServiceImpl implements TransactionService {
             jdbcTx.close(); // owner: commit (if not marked) or rollback; participant: no-op
         } catch (Exception e) {
             throw new TransactionSystemException("Failed to finish the transaction", e);
+        }
+        if (jdbcTx.ownsTransaction() && jdbcTx.isFailed()) {
+            // a participant failed and the block carried on: it was rolled back, so the result is not a success
+            throw new TransactionSystemException(PARTICIPANT_FAILED);
         }
         AfterCommitTasks.runAll(jdbcTx.takeAfterCommit());
         return result;
