@@ -57,6 +57,8 @@ test("teavm.web: signs in, buys a product and sees the receipt", async ({ page }
   await page.goto("/teavm.web/")
   await signInSwc(page, "jroe")
   await expect(page.getByText("Jane Roe")).toBeVisible()
+  // the products panel loads after the header: wait for the product before clicking it
+  await expect(page.locator("p", { hasText: /^\s*2GB Flash Drive\s*$/ }).first()).toBeVisible()
 
   await page.evaluate(() => {
     const name = [...document.querySelectorAll("p")].find((p) => p.textContent.trim() === "2GB Flash Drive")
