@@ -8,6 +8,7 @@ import com.vaadin.flow.component.html.Image;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
 
 import br.com.wdc.store.i18n.StoreMessages;
@@ -20,7 +21,7 @@ public class LoginViewVaadin extends AbstractViewVaadin<LoginScope> {
 
     private boolean notRendered = true;
     private TextField userField;
-    private TextField passwordField;
+    private PasswordField passwordField;
     private Div errorDiv;
 
     public LoginViewVaadin(StoreVaadinApplication app, LoginScope scope) {
@@ -98,21 +99,13 @@ public class LoginViewVaadin extends AbstractViewVaadin<LoginScope> {
                 // User field
                 this.userField = new TextField(text(StoreMessages.LOGIN_USERNAME));
                 this.userField.setWidthFull();
-                this.userField.setAutocomplete(com.vaadin.flow.component.textfield.Autocomplete.OFF);
-                this.userField.getElement()
-                        .executeJs("this.inputElement.setAttribute('autocomplete', 'one-time-code')");
+                this.userField.setAutocomplete(com.vaadin.flow.component.textfield.Autocomplete.USERNAME);
                 body.add(this.userField);
 
-                // Password field — uses TextField with CSS masking to prevent
-                // Chrome from detecting it as a password field and triggering
-                // the password manager (which causes page reloads via Vaadin Push)
-                this.passwordField = new TextField(text(StoreMessages.LOGIN_PASSWORD));
+                // A real password field: screen readers do not read it aloud, password managers recognize it
+                this.passwordField = new PasswordField(text(StoreMessages.LOGIN_PASSWORD));
                 this.passwordField.setWidthFull();
-                this.passwordField.setAutocomplete(com.vaadin.flow.component.textfield.Autocomplete.OFF);
-                this.passwordField.getElement().executeJs(
-                        "this.inputElement.setAttribute('autocomplete', 'one-time-code');"
-                                + "this.inputElement.style.webkitTextSecurity = 'disc';"
-                                + "this.inputElement.style.textSecurity = 'disc';");
+                this.passwordField.setAutocomplete(com.vaadin.flow.component.textfield.Autocomplete.CURRENT_PASSWORD);
                 this.passwordField.addKeyPressListener(Key.ENTER, e -> doLogin());
                 body.add(this.passwordField);
 

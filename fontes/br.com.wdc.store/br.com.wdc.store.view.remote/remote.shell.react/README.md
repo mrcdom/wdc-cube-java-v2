@@ -86,7 +86,7 @@ export default BaseViewClass.FC(LoginViewClass, "c677cda52d14")
 - **Protocol**: WebSocket with the `wdc` subprotocol
 - **Keep-alive**: Automatic every 15 seconds to keep the connection alive
 - **Reconnection**: Progressive backoff (2s, 4s, 6s, ... up to 120s) with an option to reconnect immediately
-- **Security**: Each connection agrees on its own AES-256-GCM key with the host (remote protocol version 1: ephemeral ECDH P-256 + HKDF); sensitive data (e.g. the login password, via `bridge.cipher()`) travels ciphered with it
+- **Security**: Each connection agrees on its own AES-256-GCM key with the host (remote protocol version 1: ephemeral ECDH P-256 + HKDF); sensitive data (e.g. the login password, via `bridge.setSecretFormField()`, ciphered when its request goes out) travels ciphered with it
 
 ### Activity Indicator
 

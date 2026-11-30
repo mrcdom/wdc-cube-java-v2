@@ -127,6 +127,11 @@ public abstract class AbstractRemoteView implements RemoteView {
         ScopeCoordinator.INSTANCE.setFormField(vsid, fieldName, value);
     }
 
+    /** A value that goes out ciphered with the key of the connection it goes on (a password). */
+    protected void setSecretFormField(String fieldName, String value) {
+        ScopeCoordinator.INSTANCE.setSecretFormField(vsid, fieldName, value);
+    }
+
     protected HTMLElement getChildViewElement(String childVsid) {
         return ScopeCoordinator.INSTANCE.getViewElement(childVsid);
     }

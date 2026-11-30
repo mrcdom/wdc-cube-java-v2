@@ -31,6 +31,8 @@ public class FlushRequestContext {
     private static final int KEEP_ALIVE_INTERVAL = 15_000;
 
     private static final int CLOSE_RELOAD_REQUIRED = 4001;
+    /** Set while the page reloads because the host refused its session (4001), until a handshake is answered. */
+    private static final String RELOADED_FOR_4001 = "reloaded_for_4001";
     private static final int CLOSE_UNSUPPORTED_PROTOCOL = 4002;
 
     /** Where the current connection is (docs/bridge-skeleton-protocol.md §7.3). */
@@ -105,9 +107,17 @@ public class FlushRequestContext {
         flush();
     }
 
+    /** A flush is ciphering the secrets of its message: the next one waits for it, so requests go in order. */
+    private boolean flushing;
+    private boolean flushAgain;
+
     @SuppressWarnings("unchecked")
     public void flush() {
         if (phase != Phase.CONNECTED || socket == null || !isSocketOpen(socket)) {
+            return;
+        }
+        if (flushing) {
+            flushAgain = true;
             return;
         }
 
@@ -146,7 +156,6 @@ public class FlushRequestContext {
             }
 
             requestObj.put("requestId", i);
-            lastSentRequestId = i;
             hasData = true;
         }
 
@@ -155,17 +164,75 @@ public class FlushRequestContext {
             if (bootstrapPending) {
                 addCurrentPath(requestObj);
             }
-            bootstrapPending = false;
-            if (pendingStorage != null) {
-                requestObj.put("storage", pendingStorage);
-                pendingStorage = null;
+            var secrets = secretsOf(requestObj);
+            if (secrets.isEmpty()) {
+                send(requestObj, hasData);
+                return;
             }
-            String json = JsonParser.stringify(requestObj);
-            sendToSocket(socket, json);
-            if (!userRequestIds.isEmpty()) {
-                setSubmitting(true);
+            // secrets ciphered now, with the key of the connection they go on
+            flushing = true;
+            var onSocket = socket;
+            var withRequests = hasData;
+            cipherSecrets(secrets, 0, () -> {
+                flushing = false;
+                if (socket == onSocket && phase == Phase.CONNECTED && isSocketOpen(socket)) {
+                    send(requestObj, withRequests);
+                }
+                // otherwise the connection changed meanwhile: the next one's handshake flushes these again
+                if (flushAgain) {
+                    flushAgain = false;
+                    flush();
+                }
+            });
+        }
+    }
+
+    private void send(Map<String, Object> requestObj, boolean hasData) {
+        if (hasData) {
+            lastSentRequestId = ((Number) requestObj.get("requestId")).intValue();
+        }
+        bootstrapPending = false;
+        if (pendingStorage != null) {
+            requestObj.put("storage", pendingStorage);
+            pendingStorage = null;
+        }
+        String json = JsonParser.stringify(requestObj);
+        sendToSocket(socket, json);
+        if (!userRequestIds.isEmpty()) {
+            setSubmitting(true);
+        }
+    }
+
+    /** The form fields of the message that hold a secret: [form, field name] pairs. */
+    @SuppressWarnings("unchecked")
+    private static List<Object[]> secretsOf(Map<String, Object> requestObj) {
+        var secrets = new ArrayList<Object[]>();
+        for (var value : requestObj.values()) {
+            if (value instanceof Map<?, ?> form) {
+                for (var field : ((Map<String, Object>) form).entrySet()) {
+                    if (field.getValue() instanceof SecretValue) {
+                        secrets.add(new Object[] { form, field.getKey() });
+                    }
+                }
             }
         }
+        return secrets;
+    }
+
+    /** Ciphers each secret in place, one after the other, then runs {@code done}. */
+    @SuppressWarnings("unchecked")
+    private static void cipherSecrets(List<Object[]> secrets, int index, Runnable done) {
+        if (index == secrets.size()) {
+            done.run();
+            return;
+        }
+        var form = (Map<String, Object>) secrets.get(index)[0];
+        var name = (String) secrets.get(index)[1];
+        var secret = (SecretValue) form.get(name);
+        DataSecurity.cipher(secret.text, ciphered -> {
+            form.put(name, ciphered);
+            cipherSecrets(secrets, index + 1, done);
+        });
     }
 
     public void open(String url) {
@@ -239,6 +306,7 @@ public class FlushRequestContext {
             return;
         }
         DataSecurity.useKey(key);
+        removeSessionItem(RELOADED_FOR_4001); // the session was taken: a later 4001 may reload again
         app.buildBootstrapStorage(() -> {
             if (opened != socket || phase != Phase.KEYING) {
                 return;
@@ -300,9 +368,16 @@ public class FlushRequestContext {
             return;
         }
         if (code == CLOSE_RELOAD_REQUIRED) {
-            // Discard the stored app_id before reloading — otherwise the reload
-            // reconnects with the same invalid id and enters an infinite loop.
+            // Discard the stored app_id before reloading — otherwise the reload reconnects with the same invalid id.
+            // If the new page's session is refused too, before any handshake was answered, reloading again would
+            // loop: the page is out of date instead.
+            if (getSessionItem(RELOADED_FOR_4001) != null) {
+                removeSessionItem(RELOADED_FOR_4001);
+                outdated();
+                return;
+            }
             removeSessionItem("app_id");
+            setSessionItem(RELOADED_FOR_4001, "1");
             reload();
             return;
         }

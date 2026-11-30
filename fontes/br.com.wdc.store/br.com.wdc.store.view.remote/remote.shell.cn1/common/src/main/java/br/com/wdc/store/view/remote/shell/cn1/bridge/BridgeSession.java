@@ -263,7 +263,7 @@ public final class BridgeSession {
             w.send(bootstrapMessage());
             ready = true;
             for (Map<String, Object> m : pending) {
-                w.send(JSONParser.mapToJson(m));
+                w.send(JSONParser.mapToJson(cipherSecrets(m)));
             }
             pending.clear();
             startPinging();
@@ -488,7 +488,28 @@ public final class BridgeSession {
             pending.add(msg);
             return;
         }
-        ws.send(JSONParser.mapToJson(msg));
+        ws.send(JSONParser.mapToJson(cipherSecrets(msg)));
+    }
+
+    /**
+     * The message as it goes out: each {@link SecretValue} of its form ciphered with the key of the connection it goes
+     * on — the current one, which the message waited for if it was submitted while the connection was down.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> cipherSecrets(Map<String, Object> msg) {
+        Map<String, Object> out = new HashMap<>(msg);
+        for (Map.Entry<String, Object> entry : msg.entrySet()) {
+            if (entry.getValue() instanceof Map) {
+                Map<String, Object> form = new HashMap<>((Map<String, Object>) entry.getValue());
+                for (Map.Entry<String, Object> field : form.entrySet()) {
+                    if (field.getValue() instanceof SecretValue) {
+                        field.setValue(cipher(((SecretValue) field.getValue()).text));
+                    }
+                }
+                out.put(entry.getKey(), form);
+            }
+        }
+        return out;
     }
 
     // -- util --

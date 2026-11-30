@@ -17,6 +17,7 @@ import com.codename1.ui.layouts.FlowLayout;
 import br.com.wdc.store.view.remote.shell.cn1.StoreCn1RemoteApp;
 import br.com.wdc.store.view.remote.shell.cn1.bridge.AbstractCn1View;
 import br.com.wdc.store.view.remote.shell.cn1.bridge.BridgeSession;
+import br.com.wdc.store.view.remote.shell.cn1.bridge.SecretValue;
 import br.com.wdc.store.view.remote.shell.cn1.i18n.StoreMessages;
 import br.com.wdc.store.view.remote.shell.cn1.i18n.Texts;
 import br.com.wdc.store.view.remote.shell.cn1.theme.Colors;
@@ -219,7 +220,8 @@ public class LoginCn1View extends AbstractCn1View {
     private void doLogin() {
         Map<String, Object> form = new HashMap<>();
         form.put("p.userName", user.getText());
-        form.put("p.password", session.cipher(pass.getText())); // ciphered with the connection key
+        // ciphered with the connection key when the message goes out
+        form.put("p.password", new SecretValue(pass.getText()));
         submit(EVT_LOGIN, form);
     }
 

@@ -1,6 +1,5 @@
 package br.com.wdc.store.view.remote.shell.teavm.views.login;
 
-import br.com.wdc.framework.cube.remote.bridge.teavm.DataSecurity;
 import br.com.wdc.framework.cube.remote.bridge.teavm.ViewScope;
 import br.com.wdc.store.presentation.presenter.open.login.LoginScope;
 import br.com.wdc.store.view.remote.shell.teavm.bridge.AbstractRemoteView;
@@ -27,10 +26,8 @@ public class LoginView extends AbstractRemoteView {
         this.shared.scopeSupplier = this::adaptScope;
         this.shared.onEnter = (userName, password) -> {
             setFormField("p.userName", userName);
-            DataSecurity.cipher(password, encryptedPassword -> {
-                setFormField("p.password", encryptedPassword);
-                submit(ON_ENTER);
-            });
+            setSecretFormField("p.password", password); // ciphered with the connection key when it goes out
+            submit(ON_ENTER);
         };
     }
 

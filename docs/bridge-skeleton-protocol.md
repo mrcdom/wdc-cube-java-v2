@@ -268,7 +268,7 @@ Every message is **one JSON object**. Recognized fields (all optional, combinabl
 | `"<vsid>"` | `object` | For each vsid present as a top-level key, the value is that view's **formData** (client→server synchronization). |
 | `storage` | `object` | Client storage bootstrap (§14), with `session` / `persistent` / `persistent-secure` sub-objects. |
 
-**formData convention:** presenter method parameter fields are prefixed with `p.` (e.g. `p.path`, `p.productId`, `p.password`); direct fields carry no prefix. Sensitive parameters (e.g. `p.password`) are ciphered with the connection key (§6.3) before sending; the presenter deciphers them (`b64Decipher`).
+**formData convention:** presenter method parameter fields are prefixed with `p.` (e.g. `p.path`, `p.productId`, `p.password`); direct fields carry no prefix. Sensitive parameters (e.g. `p.password`) are ciphered with the connection key (§6.3) when their request is sent — with the key of the connection it goes on, so a value typed while the connection was down is ciphered with the next one's key; the presenter deciphers them (`b64Decipher`).
 
 ### 8.1 Examples
 
@@ -532,7 +532,7 @@ When the connection drops (error/close ≠ 4001):
 
 ### 15.5 Anti-Loop Guard
 
-On receiving close `4001 reload_required`, the client **removes** the persisted `appId` and reloads — so the next boot obtains/generates a new `appId` instead of reusing the invalid one, avoiding a reload loop.
+On receiving close `4001 reload_required`, the client **removes** the persisted `appId` and reloads — so the next boot obtains/generates a new `appId` instead of reusing the invalid one, avoiding a reload loop. It notes in session storage that it reloaded for this reason; if the new page's session is refused with `4001` too, **before any handshake was answered**, it does not reload again — the page is out of date (§10.3) and the user is told so. A handshake answered clears the note.
 
 ### 15.6 Reconnection in Non-Browser Clients
 

@@ -164,7 +164,7 @@ public class LoginSharedView extends SharedVDomView {
               spFieldLabel("login-user", I18n.text(StoreMessages.LOGIN_USERNAME)).cls(Sel.FIELD_LABEL),
               spTextField(I18n.text(StoreMessages.LOGIN_USERNAME_PLACEHOLDER))
                 .attr("id", "login-user")
-                .attr("autocomplete", "off")
+                .attr("autocomplete", "username")
                 .attr("autocapitalize", "off")
                 .attr("autocorrect", "off")
                 .boolAttr("disabled", loading)
@@ -177,7 +177,7 @@ public class LoginSharedView extends SharedVDomView {
               spFieldLabel("login-pass", I18n.text(StoreMessages.LOGIN_PASSWORD)).cls(Sel.FIELD_LABEL),
               spTextField(I18n.text(StoreMessages.LOGIN_PASSWORD_PLACEHOLDER), "password")
                 .attr("id", "login-pass")
-                .attr("autocomplete", "off")
+                .attr("autocomplete", "current-password")
                 .attr("autocapitalize", "off")
                 .attr("autocorrect", "off")
                 .boolAttr("disabled", loading)
@@ -249,6 +249,8 @@ public class LoginSharedView extends SharedVDomView {
             + "    inp.setAttribute('autocapitalize', 'none');"
             + "    inp.setAttribute('autocorrect', 'off');"
             + "    inp.setAttribute('spellcheck', 'false');"
+            + "    var ac = el.getAttribute('autocomplete');"
+            + "    if (ac) inp.setAttribute('autocomplete', ac);"
             + "  };"
             + "  if (el.updateComplete) {"
             + "    el.updateComplete.then(apply);"

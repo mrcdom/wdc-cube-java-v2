@@ -91,6 +91,7 @@ class LoginViewClass extends BaseViewClass<ViewProps, LoginScope> {
             </FieldLabel>
             <Textfield
               id="login-user"
+              autocomplete="username"
               placeholder={t("login.usernamePlaceholder")}
               className={Sel.field}
               disabled={scope.loading || undefined}
@@ -104,6 +105,7 @@ class LoginViewClass extends BaseViewClass<ViewProps, LoginScope> {
             <Textfield
               id="login-password"
               type="password"
+              autocomplete="current-password"
               placeholder={t("login.passwordPlaceholder")}
               className={Sel.fieldPassword}
               disabled={scope.loading || undefined}
@@ -172,7 +174,7 @@ class LoginViewClass extends BaseViewClass<ViewProps, LoginScope> {
 
   // :: Emissors
 
-  readonly emitLogin = async () => {
+  readonly emitLogin = () => {
     const { vsid } = this
     const userEl = this.userEl! as HTMLInputElement
     const passEl = this.passEl! as HTMLInputElement
@@ -180,8 +182,8 @@ class LoginViewClass extends BaseViewClass<ViewProps, LoginScope> {
     const userName = userEl.value || ""
     const password = passEl.value || ""
     bridge.setFormField(vsid, "p.userName", userName)
-    const encryptedPassword = await bridge.cipher(password)
-    bridge.setFormField(vsid, "p.password", encryptedPassword)
+    // ciphered with the connection key when its request goes out
+    bridge.setSecretFormField(vsid, "p.password", password)
     bridge.submit(vsid, ON_LOGIN)
     passEl.value = ""
   }
