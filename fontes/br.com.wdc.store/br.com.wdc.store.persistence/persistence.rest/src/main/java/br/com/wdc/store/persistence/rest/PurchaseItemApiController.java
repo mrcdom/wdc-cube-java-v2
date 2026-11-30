@@ -218,8 +218,8 @@ public class PurchaseItemApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var rows = repo().fetch(criteria, offset, RowCap.fetchLimit(limit));
-        var items = plan.apply(RowCap.fetched(limit, rows));
+        var rows = repo().fetch(criteria, offset, limit);
+        var items = plan.apply(rows);
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();
@@ -269,7 +269,7 @@ public class PurchaseItemApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var page = repo().fetchPage(criteria, pageIx, RowCap.pageSize(pageSz));
+        var page = repo().fetchPage(criteria, pageIx, pageSz);
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();

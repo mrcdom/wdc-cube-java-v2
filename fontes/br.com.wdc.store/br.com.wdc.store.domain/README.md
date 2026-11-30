@@ -100,7 +100,7 @@ The generic contract:
 | `E fetchById(K id, E projection)` | Default in each entity repository: a criteria with equality on the key |
 | `E newProjection()` | Projection with all the entity's shallow fields |
 
-`ProductRepository` adds `fetchImage(Long)` and `updateImage(Long, byte[])`. The concrete implementation (jOOQ in `persistence.impl`, or the REST client in `persistence.client`) is placed in the `BEAN` at startup.
+`ProductRepository` adds `fetchImage(Long)` and `updateImage(Long, byte[])` (`null` clears it). The image is also a field of `Product`, written by `insert`/`update` and read when a projection asks for it; an empty image is no image. The concrete implementation (jOOQ in `persistence.impl`, or the REST client in `persistence.client`) is placed in the `BEAN` at startup.
 
 ## Criteria
 

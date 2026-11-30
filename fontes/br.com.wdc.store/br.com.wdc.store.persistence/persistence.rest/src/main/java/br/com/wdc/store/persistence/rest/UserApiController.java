@@ -230,8 +230,8 @@ public class UserApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var rows = repo().fetch(criteria, offset, RowCap.fetchLimit(limit));
-        var items = plan.apply(RowCap.fetched(limit, rows));
+        var rows = repo().fetch(criteria, offset, limit);
+        var items = plan.apply(rows);
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();
@@ -281,7 +281,7 @@ public class UserApiController {
         }
         reader.endObject();
         var plan = access.prepareRead(criteria);
-        var page = repo().fetchPage(criteria, pageIx, RowCap.pageSize(pageSz));
+        var page = repo().fetchPage(criteria, pageIx, pageSz);
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("items").beginArray();
@@ -417,7 +417,7 @@ public class UserApiController {
      * came.
      */
     private static void storablePassword(User user) {
-        if (user == null || user.password() == null || user.password().isBlank()) {
+        if (user == null || user.password() == null) {
             return;
         }
         var sc = SecurityContext.CURRENT.get();
@@ -429,6 +429,9 @@ public class UserApiController {
                 LOG.debug("Password not encrypted with the session key: {}", e.getMessage());
                 throw new InvalidRequestException("The password must come encrypted with the session key");
             }
+        }
+        if (plain.isBlank()) {
+            throw new InvalidRequestException("The password must not be blank");
         }
         user.withPassword(PasswordVerifiers.fromPassword(plain));
     }

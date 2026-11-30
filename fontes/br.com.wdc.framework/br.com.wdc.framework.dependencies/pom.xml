@@ -24,6 +24,17 @@
 				<artifactId>junit</artifactId>
 				<version>4.13.2</version>
 			</dependency>
+			<!-- Property-based tests run on the JUnit Platform; the vintage engine runs the JUnit 4 tests beside them -->
+			<dependency>
+				<groupId>net.jqwik</groupId>
+				<artifactId>jqwik</artifactId>
+				<version>1.10.2</version>
+			</dependency>
+			<dependency>
+				<groupId>org.junit.vintage</groupId>
+				<artifactId>junit-vintage-engine</artifactId>
+				<version>5.14.4</version>
+			</dependency>
 			<dependency>
 				<groupId>org.slf4j</groupId>
 				<artifactId>slf4j-api</artifactId>

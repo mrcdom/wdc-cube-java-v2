@@ -111,6 +111,21 @@ public class TestEnvironment extends ExternalResource {
         }
     }
 
+    // :: Lifecycle outside JUnit 4 (the property tests run on the JUnit Platform, without rules)
+
+    public void start() {
+        try {
+            before();
+        } catch (Throwable caught) {
+            cleanUp.run();
+            throw ExceptionUtils.asRuntimeException(caught);
+        }
+    }
+
+    public void stop() {
+        after();
+    }
+
     // :: ExternalResource lifecycle
 
     @Override

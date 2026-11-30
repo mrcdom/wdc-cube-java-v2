@@ -6,9 +6,11 @@ import org.jooq.SQLDialect;
 import org.jooq.conf.RenderNameCase;
 import org.jooq.conf.Settings;
 import org.jooq.impl.DSL;
+import org.jooq.impl.DefaultConfiguration;
 
 import br.com.wdc.framework.commons.util.Defer;
 import br.com.wdc.framework.domain.security.AuthenticationService;
+import br.com.wdc.framework.jooq.DataGuardListener;
 import br.com.wdc.framework.jooq.TransactionAwareConnectionProvider;
 import br.com.wdc.framework.persistence.transaction.TransactionServiceImpl;
 import br.com.wdc.store.domain.StoreTransactions;
@@ -72,7 +74,13 @@ public class StoreRepositoryBootstrap {
         // TransactionScope-aware DSLContext: inside a transaction, queries use the scope's connection
         // (same physical transaction); outside it, a standalone pool connection (autocommit). Applies to JDBC and JTA.
         var connectionProvider = new TransactionAwareConnectionProvider(dataSource);
-        StoreDSLContext.BEAN.set(DSL.using(connectionProvider, dialect, settings));
+        // Every statement goes through the data guard: values no column can hold are refused, and a change the data
+        // refuses is the request's fault (see DataGuardListener)
+        StoreDSLContext.BEAN.set(DSL.using(new DefaultConfiguration()
+                .set(connectionProvider)
+                .set(dialect)
+                .set(settings)
+                .set(new DataGuardListener())));
 
         UserRepository.BEAN.set(new UserRepositoryImpl());
         ProductRepository.BEAN.set(new ProductRepositoryImpl());

@@ -14,9 +14,9 @@ import java.util.HexFormat;
 import java.util.Locale;
 
 import org.jooq.DSLContext;
-import org.jooq.exception.DataAccessException;
 import org.jooq.impl.DSL;
 
+import br.com.wdc.framework.domain.exception.ConstraintViolationException;
 import br.com.wdc.framework.domain.exception.TooManyRequestsException;
 import br.com.wdc.store.persistence.impl.StoreDSLContext;
 
@@ -104,7 +104,7 @@ public final class LoginThrottle {
 						.set(EN_LOGIN_FAILURE.LAST_FAILURE, now)
 						.execute();
 				return;
-			} catch (DataAccessException insertedByAnotherInstance) {
+			} catch (ConstraintViolationException insertedByAnotherInstance) {
 				// another instance inserted it first: update it on the next round
 			}
 		}

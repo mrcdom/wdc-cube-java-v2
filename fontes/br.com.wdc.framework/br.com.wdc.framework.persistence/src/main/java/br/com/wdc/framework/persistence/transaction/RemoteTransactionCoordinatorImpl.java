@@ -259,29 +259,39 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                                 "Remote transaction in use by a request: " + txId + "; try again");
                     }
                     entry.finished = true;
-                    registry.remove(txId, entry);
                     closingInUse.put(txId, entry);
                     action = Finish.DEFERRED;
                 } else {
+                    // finished, but still in the registry until its outcome is recorded: meanwhile the status says
+                    // open, never unknown — the answer a client that lost the commit's response decides by
                     entry.finished = true;
-                    registry.remove(txId, entry);
                     action = Finish.NOW;
                 }
             }
             switch (action) {
                 case NOW -> {
                     untrackOwner(entry.owner);
-                    closeAndRecord(txId, entry, rollback);
+                    try {
+                        closeAndRecord(txId, entry, rollback);
+                    } finally {
+                        registry.remove(txId, entry);
+                    }
                     return;
                 }
                 case DEFERRED -> {
                     untrackOwner(entry.owner);
                     outcomes.put(txId, new Finalized(false, entry.owner));
+                    registry.remove(txId, entry);
                     rolledBackCount.incrementAndGet();
                     LOG.debug("remote tx rolled back while in use; it closes when the request lets go: {}", txId);
                     return;
                 }
                 case ALREADY -> {
+                    if (!outcomes.containsKey(txId)) {
+                        // another request is finishing it right now: its outcome is not known yet
+                        throw new TransactionConflictException("Remote transaction being finished: " + txId
+                                + "; try again");
+                    }
                     // falls to the retry path
                 }
             }
@@ -364,10 +374,11 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                 var entry = e.getValue();
                 var idleExpired = entry.lastUsedAt < idleDeadline;
                 var lifetimeExpired = (now - entry.createdAt) >= maxLifetimeMs;
-                if ((idleExpired || lifetimeExpired) && claimExpired(e.getKey(), entry)) {
+                if ((idleExpired || lifetimeExpired) && claimExpired(entry)) {
                     untrackOwner(entry.owner);
                     rollbackQuietly(entry);
                     outcomes.put(e.getKey(), new Finalized(false, entry.owner)); // reaped = rolledback (disambiguates the retry)
+                    registry.remove(e.getKey(), entry); // only now: until the outcome exists, the status says open
                     reapedCount.incrementAndGet();
                     LOG.info("abandoned remote tx rolled back ({}): {} owner={}",
                             lifetimeExpired ? "lifetime" : "idle", e.getKey(), entry.owner);
@@ -380,14 +391,14 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
         }
     }
 
-    /** Takes the transaction out for the reaper, unless it finished or a request is using it. */
-    private boolean claimExpired(String txId, Entry entry) {
+    /** Takes the transaction for the reaper, unless it finished or a request is using it. */
+    private boolean claimExpired(Entry entry) {
         synchronized (entry) {
             if (entry.finished || entry.inUse.get()) {
                 return false;
             }
             entry.finished = true;
-            return registry.remove(txId, entry);
+            return true;
         }
     }
 

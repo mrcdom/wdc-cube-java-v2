@@ -408,7 +408,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			char c = source.charAt(pos++);
 			switch (c) {
 				case '"':
-					return sb.toString();
+					return wellFormed(sb);
 				case '\\':
 					if (pos >= source.length()) throw syntaxError("Unterminated escape sequence");
 					char escaped = source.charAt(pos++);
@@ -486,11 +486,27 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 		scopeStack[stackSize++] = scope;
 	}
 
-	private IllegalStateException syntaxError(String message) {
-		return new IllegalStateException(message + " at position " + pos);
+	/**
+	 * A {@code \\u} escape can name half of a surrogate pair alone: text that is no Unicode, which a database refuses
+	 * (or worse, stores and then fails to read back). It is refused here, where it enters.
+	 */
+	private String wellFormed(StringBuilder sb) {
+		for (int i = 0; i < sb.length(); i++) {
+			char c = sb.charAt(i);
+			if (Character.isHighSurrogate(c) && i + 1 < sb.length() && Character.isLowSurrogate(sb.charAt(i + 1))) {
+				i++;
+			} else if (Character.isSurrogate(c)) {
+				throw syntaxError("Unpaired surrogate \\u" + Integer.toHexString(c) + " in a string");
+			}
+		}
+		return sb.toString();
 	}
 
-	private IllegalStateException illegalState(String expected, int actual) {
+	private JsonSyntaxException syntaxError(String message) {
+		return new JsonSyntaxException(message + " at position " + pos);
+	}
+
+	private JsonSyntaxException illegalState(String expected, int actual) {
 		String actualName = switch (actual) {
 			case PEEKED_BEGIN_OBJECT -> "BEGIN_OBJECT";
 			case PEEKED_END_OBJECT -> "END_OBJECT";
@@ -504,6 +520,6 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			case PEEKED_EOF -> "END_DOCUMENT";
 			default -> "UNKNOWN";
 		};
-		return new IllegalStateException("Expected " + expected + " but was " + actualName + " at position " + pos);
+		return new JsonSyntaxException("Expected " + expected + " but was " + actualName + " at position " + pos);
 	}
 }

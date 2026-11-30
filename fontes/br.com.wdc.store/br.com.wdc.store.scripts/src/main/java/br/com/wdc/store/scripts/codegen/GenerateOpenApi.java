@@ -31,8 +31,8 @@ public final class GenerateOpenApi {
         }
     }
 
-    /** The document (path relative to {@code fontes/} → content), for the API at {@code /api}. */
+    /** The document (path relative to {@code fontes/} → content), for the backend, which serves the API at the root. */
     public static Map<Path, String> render(Path fontes) {
-        return Map.of(TARGET, RepositoryApiDocs.toJson("/api") + "\n");
+        return Map.of(TARGET, RepositoryApiDocs.toJson("") + "\n");
     }
 }

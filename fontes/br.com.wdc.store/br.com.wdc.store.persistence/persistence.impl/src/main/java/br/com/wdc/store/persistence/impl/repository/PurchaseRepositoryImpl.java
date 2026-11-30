@@ -13,6 +13,7 @@ import org.jooq.SortField;
 import org.jooq.impl.DSL;
 
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.repository.RowCap;
 import br.com.wdc.framework.domain.pagination.Page;
 import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
@@ -198,21 +199,20 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
 
     @Override
     public List<Purchase> fetch(PurchaseCriteria criteria, int offset, int limit) {
+        var queryLimit = RowCap.queryLimit(offset, limit);
         var prjBean = projectionFrom(criteria);
 
-        return QUERY.fetchToList(prjBean, (t, q) -> {
+        return RowCap.fetched(limit, QUERY.fetchToList(prjBean, (t, q) -> {
             var cond = applyConditions(t, criteria);
             var step = q.where(cond);
 
             step.orderBy(orderingOf(t, criteria));
 
-            if (limit > 0) {
-                step.limit(limit);
-            }
+            step.limit(queryLimit);
             if (offset > 0) {
                 step.offset(offset);
             }
-        });
+        }));
     }
 
     @Override

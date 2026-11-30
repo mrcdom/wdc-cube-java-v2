@@ -70,6 +70,12 @@ Each test starts from a clean database with seed data (`ResetDatabaseRule` → `
 | `AbstractPurchaseRepositoryTest` | `PurchaseRepository` | 34 | jOOQ, REST |
 | `AbstractPurchaseItemRepositoryTest` | `PurchaseItemRepository` | 26 | jOOQ, REST |
 
+### Contract properties (`contract/`)
+
+The repository tests above check chosen cases; the contract properties look for the ones nobody chose. With jqwik (on the JUnit Platform, beside the JUnit 4 tests through the vintage engine), `ProductContractProperties`, `UserContractProperties` and `PurchaseContractProperties` generate sequences of operations with hostile values (any script, control characters, half of a surrogate pair, NaN, out-of-range prices, empty and binary images, missing ids, negative and oversized slices) and run each one against the server's repository and, from the seed again, against the HTTP client: every answer, every refusal and the final tables must match. A failure is reduced to the shortest sequence that still disagrees. Ids are compared by the order they appeared in, since a failed insert may spend a sequence number on one side only.
+
+The jqwik database of failed samples goes to `target/jqwik-database` (`junit-platform.properties`).
+
 ### Call tests (`StoreCallTest`)
 
 They directly exercise the presentation calls (`CredentialsCheck`, `ProductQuery`, `ReceiptQuery`, `PurchasesPageQuery`, a `ResourceCreate` that fails and rolls back) and the domain repositories over an in-memory H2 database populated with seed data (`DBReset`).

@@ -16,7 +16,7 @@ import br.com.wdc.store.persistence.rest.AuthApiController;
 import br.com.wdc.store.persistence.rest.ProductApiController;
 import br.com.wdc.store.persistence.rest.PurchaseApiController;
 import br.com.wdc.store.persistence.rest.PurchaseItemApiController;
-import br.com.wdc.store.persistence.rest.RowCap;
+import br.com.wdc.framework.domain.repository.RowCap;
 import br.com.wdc.store.persistence.rest.UserApiController;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.Components;
@@ -457,7 +457,9 @@ public final class RepositoryApiDocs {
                 .addProperty("id", new IntegerSchema().format("int64"))
                 .addProperty("name", new StringSchema())
                 .addProperty("price", new NumberSchema().format("double"))
-                .addProperty("description", new StringSchema());
+                .addProperty("description", new StringSchema())
+                .addProperty("image", new StringSchema().format("byte").description(
+                        "The image (Base64), only when asked for in a projection; \"\" in a projection marks the field"));
     }
 
     private static Schema<?> user() {

@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.jooq.DSLContext;
@@ -11,6 +12,8 @@ import org.jooq.Field;
 import org.jooq.SQLDialect;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import br.com.wdc.framework.domain.security.PasswordVerifiers;
 import br.com.wdc.framework.domain.security.ScramVerifier;
@@ -26,6 +29,8 @@ import br.com.wdc.store.scripts.codegen.GenerateJooqSchema;
  * {@link GenerateJooqSchema}.</p>
  */
 public class DBCreate {
+
+	private static final Logger LOG = LoggerFactory.getLogger(DBCreate.class);
 
 	private Connection connection;
 	private DSLContext dsl;
@@ -185,6 +190,12 @@ public class DBCreate {
 	// -- Upgrades of older databases --
 
 	/**
+	 * The MD5 digest a database from before the SCRAM sign-in stored: the digest as a signed number in base 36
+	 * ({@link br.com.wdc.framework.domain.security.PasswordUtil#hashPassword}).
+	 */
+	private static final Pattern LEGACY_DIGEST = Pattern.compile("-?[0-9a-z]{1,25}");
+
+	/**
 	 * A database from before the SCRAM sign-in stores each password as its MD5 digest (base 36) in a {@code CHAR(32)}:
 	 * the column is widened to hold a verifier, and each digest becomes the verifier of the same password
 	 * ({@link PasswordVerifiers#fromDigest}) — the conversion needs no password, and every user keeps signing in with
@@ -198,6 +209,12 @@ public class DBCreate {
 		for (var row : digests) {
 			var stored = row.get(1, String.class);
 			if (stored == null || stored.isBlank() || ScramVerifier.parse(stored) != null) {
+				continue;
+			}
+			if (!LEGACY_DIGEST.matcher(stored.trim()).matches()) {
+				// neither a verifier nor a digest: no password converts to it, and the start goes on without it
+				LOG.warn("EN_USER {}: the stored password is neither a verifier nor an MD5 digest; left as it is",
+						row.get(0, Long.class));
 				continue;
 			}
 			dsl.execute("UPDATE EN_USER SET PASSWORD = ? WHERE ID = ?", PasswordVerifiers.fromDigest(stored.trim()),
