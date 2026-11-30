@@ -87,17 +87,15 @@ public class StoreLoginTest extends BasePresentationTest {
 
         Assert.assertEquals(4, productsScope.products.get().size());
 
-        Assert.assertEquals(DBReset.COFFEE_MAKER_ID, Long.valueOf(productsScope.products.get().get(0).id));
-        Assert.assertEquals("unknown", productsScope.products.get().get(0).description);
-
-        Assert.assertEquals(DBReset.WILSON_BALL_ID, Long.valueOf(productsScope.products.get().get(1).id));
-        Assert.assertEquals("unknown", productsScope.products.get().get(1).description);
-
-        Assert.assertEquals(DBReset.THREAD_SEAL_TAPE_ID, Long.valueOf(productsScope.products.get().get(2).id));
-        Assert.assertEquals("unknown", productsScope.products.get().get(2).description);
-
-        Assert.assertEquals(DBReset.FLASH_DRIVE_2GB_ID, Long.valueOf(productsScope.products.get().get(3).id));
-        Assert.assertEquals("unknown", productsScope.products.get().get(3).description);
+        // in name order, without the description the panel does not read
+        var expected = java.util.List.of(DBReset.FLASH_DRIVE_2GB_ID, DBReset.COFFEE_MAKER_ID, DBReset.THREAD_SEAL_TAPE_ID,
+                DBReset.WILSON_BALL_ID);
+        for (int i = 0; i < expected.size(); i++) {
+            var product = productsScope.products.get()
+                    .get(i);
+            Assert.assertEquals(expected.get(i), Long.valueOf(product.id));
+            Assert.assertNull(product.description);
+        }
     }
 
 }

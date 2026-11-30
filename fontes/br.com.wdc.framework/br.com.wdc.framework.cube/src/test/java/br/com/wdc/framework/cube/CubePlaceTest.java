@@ -129,6 +129,31 @@ public class CubePlaceTest {
         assertEquals(List.of("root", "b+!", "a1-", "a-"), app.log);
     }
 
+    /** A presenter that stops the composition (goAhead = false): it is where the screen is, and the current place. */
+    @Test
+    public void aCompositionThatStops_leavesTheCurrentPlaceWhereItStopped() {
+        var root = CubePlace.root("stops", (TestApp a) -> new LoggingPresenter(a, "root"));
+        var gate = root.child("gate", (TestApp a) -> new LoggingPresenter(a, "gate") {
+            @Override
+            public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+                super.applyParameters(intent, initialization, deepest);
+                return false;
+            }
+        });
+        var behind = gate.child("behind", (TestApp a) -> new LoggingPresenter(a, "behind"));
+        var app = new TestApp() {
+            @Override
+            public CubePlace getRootPlace() {
+                return root;
+            }
+        };
+
+        assertFalse(app.navigate(behind, new CubeIntent()));
+
+        assertEquals(List.of("root+", "gate+"), app.log);
+        assertSame("the place of the last presenter that took it", gate, app.getLastPlace());
+    }
+
     @Test
     public void goResolvesThePlaceByName() {
         var app = new TestApp();

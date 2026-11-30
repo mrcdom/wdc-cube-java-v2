@@ -12,8 +12,15 @@ import java.util.Map;
  */
 public record Message(String key, Map<String, String> args) {
 
+    /** An argument given as {@code null} shows as nothing. */
     public Message {
-        args = args == null || args.isEmpty() ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(args));
+        if (args == null || args.isEmpty()) {
+            args = Map.of();
+        } else {
+            var copy = new LinkedHashMap<String, String>();
+            args.forEach((name, value) -> copy.put(name, value != null ? value : ""));
+            args = Collections.unmodifiableMap(copy);
+        }
     }
 
     /** A message of {@code key}, with its arguments as name, value, name, value... */

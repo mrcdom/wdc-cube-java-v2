@@ -88,9 +88,10 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
             return false;
         }
 
-        if (initialization) {
-            this.ownerSlot = keys.parentSlot();
+        // read on every navigation: a presenter reused by place may be offered another slot
+        this.ownerSlot = keys.parentSlot();
 
+        if (initialization) {
             this.scope.nickName.set(this.app.getSubject().getNickName());
 
             this.scope.productsPanel.set(this.productsPanel);

@@ -43,7 +43,7 @@ public class PurchaseCreate extends ResourceCreate<Long> {
 
         purchase.withItems(new ArrayList<>());
         for (var srcItem : items) {
-            if (srcItem.quantity < 0) {
+            if (srcItem.quantity < 1) {
                 throw new InvalidCartItemException();
             }
 

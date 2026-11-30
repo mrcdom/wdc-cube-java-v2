@@ -34,9 +34,9 @@ public class ProductInfo implements Serializable {
 
         var item = new ProductInfo();
         item.id = Optional.ofNullable(product.id()).orElse(-1L);
-        item.name = Optional.ofNullable(product.name()).orElse("unknown");
+        item.name = product.name();
         item.price = Optional.ofNullable(product.price()).orElse(0.0);
-        item.description = Optional.ofNullable(product.description()).orElse("unknown");
+        item.description = product.description(); // null when not read (the products panel does not read it)
         item.image = "image/product/" + item.id + ".png";
         return item;
     }

@@ -123,7 +123,7 @@ public class RemoteBrowserPresenter extends AbstractPresenter<CubeApplication> {
         var alertArgs = new ArrayList<String>(args != null ? args.length : 0);
         if (args != null) {
             for (Object arg : args) {
-                alertArgs.add(String.valueOf(arg));
+                alertArgs.add(arg != null ? String.valueOf(arg) : ""); // a null argument shows as nothing
             }
         }
         this.scope.alertId.set(code);

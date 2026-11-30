@@ -354,7 +354,8 @@ public final class StoreMessages {
             if (close > i) {
                 String name = text.substring(i + 1, close);
                 if (args.containsKey(name)) {
-                    out.append(args.get(name));
+                    String value = args.get(name);
+                    out.append(value != null ? value : "");
                     i = close + 1;
                     continue;
                 }
