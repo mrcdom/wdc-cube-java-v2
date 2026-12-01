@@ -11,6 +11,7 @@ import br.com.wdc.cube.backend.cluster.StoreCluster;
 import br.com.wdc.cube.backend.supports.JtaSupport;
 import br.com.wdc.cube.backend.supports.SqlDataSourceSupport;
 import br.com.wdc.framework.commons.concurrent.ScheduledExecutor;
+import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.commons.util.Defer;
 import br.com.wdc.framework.domain.security.CryptoProvider;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
@@ -27,6 +28,8 @@ import br.com.wdc.store.view.remote.host.RemoteHostBootstrap;
 import io.javalin.config.JavalinConfig;
 
 public class BusinessContext {
+
+    private static final Log LOG = Log.getLogger(BusinessContext.class);
 
     private DataSource dataSource;
 
@@ -101,6 +104,15 @@ public class BusinessContext {
             cleanUp.push(reaper::close);
 
             var jwtSecret = StoreConfig.getJwtSecret();
+            var insecure = config.getBoolean("security.insecure", false);
+            if ((jwtSecret == null || jwtSecret.isBlank()) && !insecure) {
+                // without the secret there is no sign-in and no data policy: the API would serve anyone everything
+                throw new IllegalStateException("security.jwt.secret is not set: the REST API would answer without "
+                        + "authentication. Set it, or set security.insecure = true for a local run only");
+            }
+            if (insecure && (jwtSecret == null || jwtSecret.isBlank())) {
+                LOG.warn("security.insecure: the REST API answers without authentication or data policy");
+            }
             this.peers = config.getList("cluster.peers");
             var cluster = createCluster(jwtSecret, cleanUp);
             if (jwtSecret != null && !jwtSecret.isBlank()) {

@@ -19,7 +19,6 @@ import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
 import br.com.wdc.framework.jooq.JsonQueryBuilder;
-import br.com.wdc.framework.jooq.QueryContext;
 import br.com.wdc.framework.persistence.transaction.TransactionScope;
 import br.com.wdc.store.domain.StoreTransactions;
 import br.com.wdc.store.domain.product.Product;
@@ -76,7 +75,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
 
     public static Condition applyConditions(JsonChildQueryBuilder<?, EnProduct> cq) {
         if (cq.getCriteria() instanceof ProductCriteria productCriteria) {
-            return new ApplyConditions(cq.getChildTable(), cq.getCtx()).apply(productCriteria);
+            return new ApplyConditions(cq.getChildTable()).apply(productCriteria);
         }
         return DSL.noCondition();
     }
@@ -106,7 +105,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             step.set(EN_PRODUCT.PRICE, price);
         }
         if (product.description() != null) {
-            step.set(EN_PRODUCT.DESCRIPTION, product.description());
+            step.set(EN_PRODUCT.DESCRIPTION, ProductDescriptions.sanitized(product.description()));
         }
         if (imageOrNull(product.image()) != null) {
             step.set(EN_PRODUCT.IMAGE, product.image());
@@ -148,7 +147,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             hasChanges = true;
         }
         if (changed(newBean, oldBean, projection, p -> p.description())) {
-            step.set(EN_PRODUCT.DESCRIPTION, newBean.description());
+            step.set(EN_PRODUCT.DESCRIPTION, ProductDescriptions.sanitized(newBean.description()));
             hasChanges = true;
         }
         var imageChanged = changed(newBean, oldBean, projection, p -> p.image());
@@ -223,6 +222,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             }
         }
 
+        var generation = ProductImageCache.generation();
         var prjBean = new Product()
                 .withId(0L)
                 .withImage(new byte[0]);
@@ -232,7 +232,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             throw new NotFoundException("Product not found: " + productId);
         }
         if (!inTransaction) {
-            ProductImageCache.put(productId, product.image());
+            ProductImageCache.put(productId, product.image(), generation);
         }
         return product.image();
     }
@@ -290,16 +290,9 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
     static class ApplyConditions {
 
         EnProduct enProduct;
-        QueryContext ctx;
-
-        ApplyConditions(EnProduct t, QueryContext ctx) {
-            this.enProduct = t;
-            this.ctx = ctx;
-        }
 
         ApplyConditions(EnProduct t) {
             this.enProduct = t;
-            this.ctx = new QueryContext(dsl());
         }
 
         /**

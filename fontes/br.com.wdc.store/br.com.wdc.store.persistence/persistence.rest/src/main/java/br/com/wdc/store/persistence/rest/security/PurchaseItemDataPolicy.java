@@ -21,8 +21,9 @@ import br.com.wdc.store.domain.user.User;
  * <ul>
  * <li><b>ADMIN</b> reads every item, creates, updates and deletes them. A price it sends is replaced by the product's
  * price, by the repository.</li>
- * <li><b>CUSTOMER</b> reads the items of its own purchases, and creates items in them — without a price: the price
- * of an item is the price of its product when it is created, filled in by the repository.</li>
+ * <li><b>CUSTOMER</b> reads the items of its own purchases, and creates items only with the purchase they belong to
+ * (a checkout) — without a price: the price of an item is the price of its product when it is created, filled in by
+ * the repository. A stored purchase is a receipt: no line is added to it.</li>
  * <li><b>MANAGER</b> reads the items of its own purchases.</li>
  * </ul>
  *
@@ -104,6 +105,36 @@ public final class PurchaseItemDataPolicy {
         }
     };
 
+    /**
+     * The items of a purchase being created with them — a checkout sends the purchase and its items at once. A stored
+     * purchase is a receipt: lines are not added to it, so this scope reaches no stored row.
+     */
+    public static final RowScope<PurchaseItem, PurchaseItemCriteria> IN_A_NEW_PURCHASE = new RowScope<>() {
+
+        @Override
+        public void restrict(PurchaseItemCriteria group, SecurityContext sc) {
+            group.purchaseItemId()
+                    .isNull(); // no stored item: every one has its key
+        }
+
+        @Override
+        public boolean covers(PurchaseItem row, SecurityContext sc) {
+            // inside a new purchase (checked by the purchase's own policy), which has no key yet
+            return row.purchase() != null && row.purchase()
+                    .id() == null;
+        }
+
+        @Override
+        public PurchaseItem projection() {
+            return null;
+        }
+
+        @Override
+        public String toString() {
+            return "IN_A_NEW_PURCHASE";
+        }
+    };
+
     public static final DataPolicy<PurchaseItem, PurchaseItemCriteria> POLICY = DataPolicy.on(PURCHASE_ITEM)
             .grant(Role.ADMIN.name(), g -> g
                     .read(whole())
@@ -112,7 +143,9 @@ public final class PurchaseItemDataPolicy {
                     .delete())
             .grant(Role.CUSTOMER.name(), g -> g
                     .rows(OWN)
-                    .read(whole())
+                    .read(whole()))
+            .grant(Role.CUSTOMER.name(), g -> g
+                    .rows(IN_A_NEW_PURCHASE)
                     .create(new PurchaseItem()
                             .withAmount(PV.i32)
                             .withPurchase(new Purchase())

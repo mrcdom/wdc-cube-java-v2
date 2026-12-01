@@ -66,6 +66,15 @@ public interface AuthenticationService {
     void logout(String refreshToken);
 
     /**
+     * Ends every session of the user — on every instance — so that no token decides with what the user no longer is:
+     * called when the user's roles or login change, or the user is deleted. A service that keeps no sessions of its own
+     * (a client's) has none to end.
+     */
+    default void endSessionsOf(Long userId) {
+        // no sessions kept here
+    }
+
+    /**
      * Validates a JWT and returns the session's {@link SecurityContext}.
      *
      * @return security context, or null if the token is invalid/expired

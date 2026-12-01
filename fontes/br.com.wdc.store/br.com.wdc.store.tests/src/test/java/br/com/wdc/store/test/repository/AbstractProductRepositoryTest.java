@@ -35,6 +35,25 @@ public abstract class AbstractProductRepositoryTest {
 		assertNotNull(product.price());
 	}
 
+	/** A description keeps its markup and loses whatever would run in a buyer's browser. */
+	@Test
+	public void aDescription_isStoredWithoutWhatWouldRun() {
+		var product = new Product()
+				.withName("Sanitized")
+				.withPrice(1.0)
+				.withDescription("<ul><li>Fine</li></ul><p onclick=\"x()\">Text<script>alert(1)</script>"
+						+ "<img src=x onerror=\"steal()\"><a href=\"javascript:steal()\">link</a></p>");
+		assertTrue(repo().insert(product));
+
+		var stored = repo().fetchById(product.id(), null)
+				.description();
+		assertTrue(stored, stored.contains("<ul><li>Fine</li></ul>"));
+		assertTrue(stored, stored.contains("Text"));
+		for (var gone : new String[] { "script", "onclick", "onerror", "<img", "javascript:" }) {
+			assertFalse(gone + " is gone: " + stored, stored.contains(gone));
+		}
+	}
+
 	/** No row changed is no success — in-process, and as the API's answer reads back ("success": false). */
 	@Test
 	public void update_ofAProductThatDoesNotExist_isNoSuccess() {

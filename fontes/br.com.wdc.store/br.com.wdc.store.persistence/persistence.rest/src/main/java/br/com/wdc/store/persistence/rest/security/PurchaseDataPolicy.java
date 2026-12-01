@@ -92,7 +92,10 @@ public final class PurchaseDataPolicy {
             .grant(Role.CUSTOMER.name(), g -> g
                     .rows(OWN)
                     .read(receipt())
-                    .create(receipt()))
+                    // the buyer and the items: the date is the server's, as in a checkout
+                    .create(new Purchase()
+                            .withUser(new User())
+                            .withItems(List.of())))
             .grant(Role.MANAGER.name(), g -> g
                     .rows(OWN)
                     .read(receipt()))

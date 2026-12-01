@@ -18,6 +18,7 @@ import org.junit.Test;
 import org.junit.rules.ExternalResource;
 
 import br.com.wdc.framework.domain.exception.AccessDeniedException;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.framework.domain.security.PasswordVerifiers;
 import br.com.wdc.store.domain.product.Product;
@@ -109,6 +110,55 @@ public class PurchaseDataPolicyRestTest {
 						.withAmount(1))));
 	}
 
+	/** The server dates a purchase, as a checkout does: a customer sends no date, and gets the time it was recorded. */
+	@Test
+	public void customer_cannotDateAPurchase_theServerDoes() {
+		var backdated = newPurchase(DBReset.JOHN_DOE_ID, new PurchaseItem()
+				.withProduct(new Product()
+						.withId(DBReset.COFFEE_MAKER_ID))
+				.withAmount(1))
+				.withBuyDate(OffsetDateTime.parse("2020-01-01T00:00:00Z"));
+		var refused = assertThrows(AccessDeniedException.class, () -> jdoe.purchases().insert(backdated));
+		assertTrue(refused.getMessage(), refused.getMessage().contains("buyDate"));
+
+		var dated = RestSession.signIn(env, "admin")
+				.purchases()
+				.fetchById(jdoePurchaseId, new Purchase()
+						.withBuyDate(PV.offsetDateTime));
+		assertTrue("recorded now: " + dated.buyDate(), Math.abs(java.time.Duration.between(dated.buyDate(),
+				OffsetDateTime.now())
+				.toMinutes()) < 5);
+	}
+
+	/** The key of a new row is the server's: one a client picks would be planted ahead of the sequence. */
+	@Test
+	public void aNewRowsKey_isAssignedByTheServer() {
+		var withAKey = newPurchase(DBReset.JOHN_DOE_ID).withId(jdoePurchaseId + 100);
+		var refused = assertThrows(InvalidRequestException.class, () -> jdoe.purchases().insert(withAKey));
+		assertTrue(refused.getMessage(), refused.getMessage().contains("assigned by the server"));
+
+		var itemWithAKey = newPurchase(DBReset.JOHN_DOE_ID, new PurchaseItem()
+				.withId(999L)
+				.withProduct(new Product()
+						.withId(DBReset.COFFEE_MAKER_ID))
+				.withAmount(1));
+		assertThrows(InvalidRequestException.class, () -> jdoe.purchases().insert(itemWithAKey));
+	}
+
+	@Test
+	public void aLineOfNoUnits_isRefused() {
+		assertThrows(InvalidRequestException.class, () -> jdoe.purchases().insert(newPurchase(DBReset.JOHN_DOE_ID,
+				new PurchaseItem()
+						.withProduct(new Product()
+								.withId(DBReset.COFFEE_MAKER_ID))
+						.withAmount(-50))));
+		assertThrows(InvalidRequestException.class, () -> jdoe.purchases().insert(newPurchase(DBReset.JOHN_DOE_ID,
+				new PurchaseItem()
+						.withProduct(new Product()
+								.withId(DBReset.COFFEE_MAKER_ID))
+						.withAmount(0))));
+	}
+
 	/** Without items, nothing but the purchase's own policy stands in the way: it is what refuses. */
 	@Test
 	public void customer_cannotBuyForSomeoneElse_evenWithoutItems() {
@@ -128,7 +178,6 @@ public class PurchaseDataPolicyRestTest {
 				.withUser(new User()
 						.withId(DBReset.JOHN_DOE_ID)
 						.withName("someone else"))
-				.withBuyDate(OffsetDateTime.now())
 				.withItems(new ArrayList<>())));
 		assertThrows(AccessDeniedException.class, () -> jdoe.items().insert(new PurchaseItem()
 				.withPurchase(new Purchase()
@@ -146,15 +195,16 @@ public class PurchaseDataPolicyRestTest {
 								.withId(jdoePurchaseId)));
 	}
 
+	/** A stored purchase is a receipt: a customer adds lines to none — its own neither — only to the one it creates. */
 	@Test
-	public void customer_addsItemsOnlyToTheirOwnPurchases() {
-		var mine = new PurchaseItem()
+	public void customer_addsItemsOnlyWithTheirNewPurchase() {
+		var toMine = new PurchaseItem()
 				.withPurchase(new Purchase()
 						.withId(jdoePurchaseId))
 				.withProduct(new Product()
 						.withId(DBReset.WILSON_BALL_ID))
 				.withAmount(2);
-		assertTrue(jdoe.items().insert(mine));
+		assertThrows(AccessDeniedException.class, () -> jdoe.items().insert(toMine));
 
 		var intoTheAdmins = new PurchaseItem()
 				.withPurchase(new Purchase()
@@ -370,11 +420,11 @@ public class PurchaseDataPolicyRestTest {
 
 	// :: Helpers
 
+	/** A purchase as a checkout sends it: the buyer and the items, with no date — the server dates it. */
 	private static Purchase newPurchase(Long userId, PurchaseItem... items) {
 		return new Purchase()
 				.withUser(new User()
 						.withId(userId))
-				.withBuyDate(OffsetDateTime.now())
 				.withItems(new ArrayList<>(List.of(items)));
 	}
 }

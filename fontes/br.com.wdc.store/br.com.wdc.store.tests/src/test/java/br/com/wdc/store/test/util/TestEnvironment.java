@@ -50,6 +50,7 @@ public class TestEnvironment extends ExternalResource {
 
     private final Mode mode;
     private boolean security;
+    private int authRequestsPerMinute;
     private UnaryOperator<DataSource> dataSourceWrapper = UnaryOperator.identity();
 
     private final Defer cleanUp = new Defer();
@@ -73,6 +74,15 @@ public class TestEnvironment extends ExternalResource {
      */
     public TestEnvironment withSecurity() {
         this.security = true;
+        return this;
+    }
+
+    /**
+     * The limit of {@code /api/auth} requests per address and minute; {@code 0} (the tests' default) for none: the
+     * tests sign in many times from one address, and only the test of the limit wants it on.
+     */
+    public TestEnvironment withAuthRequestsPerMinute(int limit) {
+        this.authRequestsPerMinute = limit;
         return this;
     }
 
@@ -183,6 +193,9 @@ public class TestEnvironment extends ExternalResource {
         var used = dataSourceWrapper.apply(ds);
         StoreRepositoryBootstrap.initialize(used, cleanUp);
         if (security) {
+            var limitBefore = StoreConfig.getAuthRequestsPerMinute();
+            StoreConfig.Internals.setAuthRequestsPerMinute(authRequestsPerMinute);
+            cleanUp.push(() -> StoreConfig.Internals.setAuthRequestsPerMinute(limitBefore));
             StoreRepositoryBootstrap.initializeSecurity("test-jwt-secret-of-the-store-test-environment", cleanUp);
         }
 

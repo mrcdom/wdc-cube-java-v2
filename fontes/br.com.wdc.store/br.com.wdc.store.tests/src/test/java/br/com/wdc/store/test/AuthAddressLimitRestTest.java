@@ -10,10 +10,7 @@ import java.net.http.HttpResponse;
 
 import org.junit.ClassRule;
 import org.junit.Test;
-import org.junit.rules.ExternalResource;
-import org.junit.rules.RuleChain;
 
-import br.com.wdc.store.domain.StoreConfig;
 import br.com.wdc.store.persistence.client.AuthJson;
 import br.com.wdc.store.test.util.TestEnvironment;
 
@@ -25,27 +22,10 @@ public class AuthAddressLimitRestTest {
 
     private static final int LIMIT = 3;
 
-    /** The limit is read once, when the routes are configured: it is set before the server starts. */
-    private static final ExternalResource LOW_LIMIT = new ExternalResource() {
-        private int before;
-
-        @Override
-        protected void before() {
-            before = StoreConfig.getAuthRequestsPerMinute();
-            StoreConfig.Internals.setAuthRequestsPerMinute(LIMIT);
-        }
-
-        @Override
-        protected void after() {
-            StoreConfig.Internals.setAuthRequestsPerMinute(before);
-        }
-    };
-
-    public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.REST).withSecurity();
-
+    /** The limit is read once, when the routes are configured: the environment sets it before its server starts. */
     @ClassRule
-    public static RuleChain classRules = RuleChain.outerRule(LOW_LIMIT)
-            .around(env);
+    public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.REST).withSecurity()
+            .withAuthRequestsPerMinute(LIMIT);
 
     private static HttpResponse<String> post(String path, String body) throws Exception {
         try (var http = HttpClient.newHttpClient()) {

@@ -92,9 +92,9 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
     }
 
     /**
-     * Asks to be told of each session made here, with its id. With several instances of the host, a session made here
-     * under an id another instance knows means its client moved here: that one can let go of its copy
-     * ({@link #releaseIdle}).
+     * Asks to be told of each session whose client arrives here, with its id: made here, or attached again by a
+     * reconnection ({@link #arrived}). With several instances of the host, it means the client is here now: another
+     * instance holding a copy of that session can let go of it ({@link #releaseIdle}).
      */
     public Registration onCreated(Consumer<String> listener) {
         createdListeners.add(listener);
@@ -109,7 +109,7 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
      */
     public boolean releaseIdle(String appId) {
         var app = get(appId);
-        if (app == null || app.getWsSession() != null) {
+        if (app == null || !app.claimIfIdle()) {
             return false;
         }
         app.release();
@@ -217,15 +217,23 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
             }
         });
         if (created[0]) {
-            for (var listener : createdListeners) {
-                try {
-                    listener.accept(appId);
-                } catch (RuntimeException e) {
-                    LOG.warn("A session listener failed", e);
-                }
-            }
+            arrived(appId);
         }
         return app;
+    }
+
+    /**
+     * Tells the listeners ({@link #onCreated}) that the session's client is here now: when it is made, and when a
+     * socket attaches to it again — a client that went on elsewhere and came back makes the copy left there idle.
+     */
+    public void arrived(String appId) {
+        for (var listener : createdListeners) {
+            try {
+                listener.accept(appId);
+            } catch (RuntimeException e) {
+                LOG.warn("A session listener failed", e);
+            }
+        }
     }
 
     /**

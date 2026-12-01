@@ -2,9 +2,11 @@ package br.com.wdc.framework.domain.security.policy;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import br.com.wdc.framework.domain.criteria.Criteria;
@@ -61,6 +63,23 @@ public final class DataPolicy<E, C extends Criteria> {
         return entity;
     }
 
+    /**
+     * The fields no grant of any role reads, as they are or masked — the password's verifier, say. Even with security
+     * off they are not returned: what no one may read is not read.
+     */
+    Set<String> unreadByAnyone() {
+        var read = new HashSet<String>();
+        for (var grants : grantsByRole.values()) {
+            for (var grant : grants) {
+                read.addAll(grant.read());
+                read.addAll(grant.masked().keySet());
+            }
+        }
+        var unread = new HashSet<>(entity.fieldNames());
+        unread.removeAll(read);
+        return unread;
+    }
+
     /** The grants of a role; empty when the role has none on this entity. */
     public List<DataGrant<E, C>> grantsOf(String role) {
         return grantsByRole.getOrDefault(role, List.of());
@@ -72,7 +91,7 @@ public final class DataPolicy<E, C extends Criteria> {
      */
     public DataAccess<E, C> accessFor(SecurityContext sc) {
         if (sc == null) {
-            return DataAccess.unrestricted(entity);
+            return DataAccess.unrestricted(this);
         }
         var grants = new ArrayList<DataGrant<E, C>>();
         for (var role : sc.roles()) {

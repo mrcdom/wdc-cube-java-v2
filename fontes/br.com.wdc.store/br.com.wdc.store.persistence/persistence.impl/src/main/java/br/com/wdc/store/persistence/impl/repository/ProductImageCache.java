@@ -2,6 +2,7 @@ package br.com.wdc.store.persistence.impl.repository;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import br.com.wdc.framework.commons.function.Registration;
@@ -30,6 +31,13 @@ public final class ProductImageCache {
 
     private static final CopyOnWriteArrayList<Consumer<Long>> LISTENERS = new CopyOnWriteArrayList<>();
 
+    /**
+     * Counts every drop. A read takes it before the database ({@link #generation}) and keeps what it read only if no
+     * drop came meanwhile ({@link #put}): an image changed while it was being read — here or on another instance — is
+     * not put back by the read that saw the old one.
+     */
+    private static final AtomicLong DROPS = new AtomicLong();
+
     private ProductImageCache() {
         // NOOP
     }
@@ -45,11 +53,13 @@ public final class ProductImageCache {
 
     /** Drops the image of {@code productId}, changed on another instance. */
     public static void evict(Long productId) {
+        DROPS.incrementAndGet();
         IMAGES.remove(productId);
     }
 
     /** Drops every image. */
     public static void clear() {
+        DROPS.incrementAndGet();
         IMAGES.clear();
     }
 
@@ -57,20 +67,32 @@ public final class ProductImageCache {
         return IMAGES.get(productId);
     }
 
-    static void put(Long productId, byte[] image) {
-        if (image != null && IMAGES.size() < MAX_SIZE) {
-            IMAGES.put(productId, image);
+    /** Taken before reading an image from the database, and given back to {@link #put}. */
+    static long generation() {
+        return DROPS.get();
+    }
+
+    /** Keeps the image read, unless a drop came after {@code generation} — then what was read may be the old one. */
+    static void put(Long productId, byte[] image, long generation) {
+        if (image == null || IMAGES.size() >= MAX_SIZE || DROPS.get() != generation) {
+            return;
+        }
+        IMAGES.put(productId, image);
+        if (DROPS.get() != generation) {
+            IMAGES.remove(productId, image); // a drop came between the check and the put
         }
     }
 
     /** The image of {@code productId} changed here. */
     static void changed(Long productId) {
+        DROPS.incrementAndGet();
         IMAGES.remove(productId);
         tell(productId);
     }
 
     /** Every image may have changed here. */
     static void changedAll() {
+        DROPS.incrementAndGet();
         IMAGES.clear();
         tell(null);
     }

@@ -22,7 +22,6 @@ import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
 import br.com.wdc.framework.jooq.JsonQueryBuilder;
-import br.com.wdc.framework.jooq.QueryContext;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemRepository;
@@ -94,7 +93,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
     
     public static Condition applyConditions(JsonChildQueryBuilder<?, EnPurchaseitem> cq) {
     	if (cq.getCriteria() instanceof PurchaseItemCriteria purchaseItemCriteria) {
-    	    return new ApplyConditions(cq.getChildTable(), cq.getCtx()).apply(purchaseItemCriteria);
+    	    return new ApplyConditions(cq.getChildTable()).apply(purchaseItemCriteria);
     	}
     	return DSL.noCondition();
     }
@@ -141,6 +140,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
             step.set(EN_PURCHASEITEM.PRODUCTID, item.product().id());
         }
         if (item.amount() != null) {
+            requireAtLeastOne(item.amount());
             step.set(EN_PURCHASEITEM.AMOUNT, item.amount());
         }
         var price = priceOf(item);
@@ -208,6 +208,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
             hasChanges = true;
         }
         if (changed(newBean, oldBean, projection, pi -> pi.amount())) {
+            requireAtLeastOne(newBean.amount());
             step.set(EN_PURCHASEITEM.AMOUNT, newBean.amount());
             hasChanges = true;
         }
@@ -271,6 +272,13 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
 
     // :: Internal
 
+    /** A line of a purchase has at least one unit: zero or fewer is no purchase (and would make a negative total). */
+    private static void requireAtLeastOne(Integer amount) {
+        if (amount != null && amount < 1) {
+            throw new InvalidRequestException("amount: at least 1");
+        }
+    }
+
     private PurchaseItem projectionFrom(PurchaseItemCriteria criteria) {
         if (criteria != null && criteria.projection() != null) {
             var prj = criteria.projection();
@@ -285,16 +293,9 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
     static class ApplyConditions {
 
         EnPurchaseitem enPurchaseItem;
-        QueryContext ctx;
-
-        ApplyConditions(EnPurchaseitem t, QueryContext ctx) {
-            this.enPurchaseItem = t;
-            this.ctx = ctx;
-        }
 
         ApplyConditions(EnPurchaseitem t) {
             this.enPurchaseItem = t;
-            this.ctx = new QueryContext(dsl());
         }
 
         /**

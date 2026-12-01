@@ -4,7 +4,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -64,7 +63,6 @@ public class RemoteTransactionOwnerRestTest {
         return new Purchase()
                 .withUser(new User()
                         .withId(DBReset.JOHN_DOE_ID))
-                .withBuyDate(OffsetDateTime.now())
                 .withItems(new ArrayList<>(List.of(new PurchaseItem()
                         .withProduct(new Product()
                                 .withId(DBReset.COFFEE_MAKER_ID))

@@ -1,6 +1,5 @@
 package br.com.wdc.store.presentation.presenter.restricted.cart.calls;
 
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,10 +35,10 @@ public class PurchaseCreate extends ResourceCreate<Long> {
 
     @Override
     protected Long create() {
+        // No date: a purchase is dated when it is recorded, by the repository
         var purchase = new Purchase()
                 .withUser(new User()
-                        .withId(userId))
-                .withBuyDate(OffsetDateTime.now());
+                        .withId(userId));
 
         purchase.withItems(new ArrayList<>());
         for (var srcItem : items) {

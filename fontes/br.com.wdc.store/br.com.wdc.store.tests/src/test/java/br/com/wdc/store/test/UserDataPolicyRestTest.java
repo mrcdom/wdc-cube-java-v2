@@ -239,4 +239,44 @@ public class UserDataPolicyRestTest {
 	private static Map<Long, User> byId(List<User> users) {
 		return users.stream().collect(Collectors.toMap(User::id, Function.identity()));
 	}
+
+	/**
+	 * Changing a user's roles ends the user's sessions: a token signed in with the old roles is not used with them any
+	 * more, nor renewed; a new sign-in carries the new ones.
+	 */
+	@Test
+	public void changingAUsersRoles_endsTheirSessions() {
+		var jdoe = RestSession.signIn(env, "jdoe");
+		assertNotNull(jdoe.users()
+				.fetchById(DBReset.JOHN_DOE_ID, new User()
+						.withName(PV.str)));
+
+		var admin = RestSession.signIn(env, "admin");
+		assertTrue(admin.users()
+				.update(new User()
+						.withId(DBReset.JOHN_DOE_ID)
+						.withRoles("MANAGER"), new User()
+								.withId(DBReset.JOHN_DOE_ID)));
+
+		assertThrows(RuntimeException.class, () -> jdoe.users()
+				.fetchById(DBReset.JOHN_DOE_ID, new User()
+						.withName(PV.str)));
+		var again = RestSession.signIn(env, "jdoe");
+		assertNotNull(again.users()
+				.fetchById(DBReset.JOHN_DOE_ID, new User()
+						.withName(PV.str)));
+	}
+
+	/** A deleted user's sessions end with the user. */
+	@Test
+	public void deletingAUser_endsTheirSessions() {
+		var jdoe = RestSession.signIn(env, "jdoe");
+		var admin = RestSession.signIn(env, "admin");
+		assertEquals(1, admin.users()
+				.delete(new UserCriteria()
+						.withUserId(DBReset.JOHN_DOE_ID)));
+		assertThrows(RuntimeException.class, () -> jdoe.users()
+				.fetchById(DBReset.JOHN_DOE_ID, new User()
+						.withName(PV.str)));
+	}
 }

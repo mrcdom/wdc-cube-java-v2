@@ -5,6 +5,8 @@ import static br.com.wdc.store.persistence.impl.scheme.Sequences.SQ_PURCHASE;
 import static br.com.wdc.store.persistence.impl.scheme.tables.EnPurchase.EN_PURCHASE;
 import static br.com.wdc.store.persistence.impl.scheme.tables.EnPurchaseitem.EN_PURCHASEITEM;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 
@@ -18,7 +20,6 @@ import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
 import br.com.wdc.framework.jooq.JsonQueryBuilder;
-import br.com.wdc.framework.jooq.QueryContext;
 import br.com.wdc.store.domain.purchase.Purchase;
 import br.com.wdc.store.domain.purchase.PurchaseCriteria;
 import br.com.wdc.store.domain.purchase.PurchaseRepository;
@@ -90,7 +91,7 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
 
     public static Condition applyConditions(JsonChildQueryBuilder<?, EnPurchase> cq) {
         if (cq.getCriteria() instanceof PurchaseCriteria purchaseCriteria) {
-            return new ApplyConditions(cq.getChildTable(), cq.getCtx()).apply(purchaseCriteria);
+            return new ApplyConditions(cq.getChildTable()).apply(purchaseCriteria);
         }
         return DSL.noCondition();
     }
@@ -115,9 +116,11 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
         if (purchase.user() != null && purchase.user().id() != null) {
             step.set(EN_PURCHASE.USERID, purchase.user().id());
         }
-        if (purchase.buyDate() != null) {
-            step.set(EN_PURCHASE.BUYDATE, JsonQueryBuilder.toUtcLdt(purchase.buyDate()));
+        if (purchase.buyDate() == null) {
+            // dated when recorded, unless the caller states when it was made
+            purchase.withBuyDate(OffsetDateTime.now(ZoneOffset.UTC));
         }
+        step.set(EN_PURCHASE.BUYDATE, JsonQueryBuilder.toUtcLdt(purchase.buyDate()));
 
         var inserted = step.execute() > 0;
 
@@ -237,16 +240,9 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
     private static class ApplyConditions {
 
         EnPurchase enPurchase;
-        QueryContext ctx;
-
-        ApplyConditions(EnPurchase t, QueryContext ctx) {
-            this.enPurchase = t;
-            this.ctx = ctx;
-        }
 
         ApplyConditions(EnPurchase t) {
             this.enPurchase = t;
-            this.ctx = new QueryContext(dsl());
         }
 
         /**

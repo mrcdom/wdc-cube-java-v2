@@ -99,8 +99,8 @@ cors.allowCredentials = true
 sessionTtlSeconds = 0
 
 [security]
-# JWT secret for API authentication (RepositoryApiRoutes)
-# If not set, API endpoints are served without authentication
+# JWT secret for API authentication (RepositoryApiRoutes). Required: without it the backend does not start, unless
+# `insecure = true` is set as well — then the API answers without authentication or data policy (a local run only).
 jwt.secret = "wdc-store-jwt-s3cr3t-k3y-ch4ng3-1n-pr0duct10n"
 # Requests to /api/auth (challenge, login, refresh) per client address and minute; 0 = no limit (default: 60).
 # Behind a proxy every client is the proxy's address: limit per address at the proxy instead.

@@ -101,6 +101,14 @@ final class SessionStore {
 				.fetchOne());
 	}
 
+	/** The ids of the user's sessions. */
+	java.util.List<String> sessionIdsOf(Long userId) {
+		return dsl().select(EN_USER_SESSION.SESSION_ID)
+				.from(EN_USER_SESSION)
+				.where(EN_USER_SESSION.USERID.eq(userId))
+				.fetch(EN_USER_SESSION.SESSION_ID);
+	}
+
 	/** {@code true} when there was such a session. */
 	boolean delete(String sessionId) {
 		return dsl().deleteFrom(EN_USER_SESSION)
