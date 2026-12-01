@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.junit.Test;
 
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.store.domain.product.Product;
 import br.com.wdc.store.domain.purchase.Purchase;
@@ -245,6 +246,15 @@ public abstract class AbstractPurchaseItemRepositoryTest {
 	}
 
 	// :: delete
+
+	@Test
+	public void deleteWithEmptyCriteria_isRefused() {
+		// empty criteria translate to noCondition(): the DELETE would wipe the whole table. The guard refuses it — not
+		// a foreign key that happens to stop it
+		var refused = assertThrows(InvalidRequestException.class, () -> repo().delete(new PurchaseItemCriteria()));
+		assertTrue(refused.getMessage(), refused.getMessage().contains("without"));
+		assertEquals(3, repo().count(new PurchaseItemCriteria()));
+	}
 
 	@Test
 	public void deleteByPurchaseItemId() {

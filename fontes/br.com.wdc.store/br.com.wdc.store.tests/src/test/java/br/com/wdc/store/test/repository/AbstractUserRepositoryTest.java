@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.junit.Test;
 
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
@@ -232,6 +233,15 @@ public abstract class AbstractUserRepositoryTest {
 				.withUserId(DBReset.JANE_ROE_ID));
 		assertEquals(1, deleted);
 		assertEquals(2, repo().count(new UserCriteria()));
+	}
+
+	@Test
+	public void deleteWithEmptyCriteria_isRefused() {
+		// empty criteria translate to noCondition(): the DELETE would wipe the whole table. The guard refuses it — not
+		// a foreign key that happens to stop it
+		var refused = assertThrows(InvalidRequestException.class, () -> repo().delete(new UserCriteria()));
+		assertTrue(refused.getMessage(), refused.getMessage().contains("without"));
+		assertEquals(3, repo().count(new UserCriteria()));
 	}
 
 	@Test

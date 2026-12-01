@@ -14,7 +14,6 @@ import org.jooq.impl.DSL;
 
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.repository.RowCap;
-import br.com.wdc.framework.domain.pagination.Page;
 import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
@@ -174,6 +173,12 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
 
     @Override
     public int delete(PurchaseCriteria criteria) {
+        // Purchases go by any of their fields (a user's, say), but not by none: empty criteria translate to
+        // noCondition(), and the DELETE would wipe every purchase and its items
+        if (criteria == null || !(criteria.hasPurchaseId() || criteria.hasUserId() || criteria.hasBuyDate()
+                || criteria.hasProductId() || criteria.hasAnyOf())) {
+            throw new InvalidRequestException("delete of Purchase without any criterion");
+        }
         var dsl = dsl();
         var condition = applyConditions(EN_PURCHASE, criteria);
 
@@ -213,13 +218,6 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
                 step.offset(offset);
             }
         }));
-    }
-
-    @Override
-    public Page<Purchase> fetchPage(PurchaseCriteria criteria, int page, int pageSize) {
-        var total = count(criteria);
-        var items = fetch(criteria, page * pageSize, pageSize);
-        return Page.of(items, page, pageSize, total);
     }
 
 
@@ -287,7 +285,10 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
             if (!criteria.hasProductId()) {
                 return null;
             }
-            var enPurchaseItem = EnPurchaseitem.EN_PURCHASEITEM.as(ctx.alias("p"));
+            // An alias of its own, which no query context makes (theirs are a prefix and a number): one from a fresh
+            // context would be the select's "p1", the subquery's table would hide the purchase it is correlated with,
+            // and the condition would compare the item's purchase with the item itself
+            var enPurchaseItem = EnPurchaseitem.EN_PURCHASEITEM.as("purchase_item_of_product");
             var onProduct = CriterionTranslator.translate(enPurchaseItem.PRODUCTID, criteria.productId());
             if (onProduct == null) {
                 return null;

@@ -229,6 +229,12 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
 
     @Override
     public int delete(PurchaseItemCriteria criteria) {
+        // Items go by any of their fields (a purchase's, say), but not by none: empty criteria translate to
+        // noCondition(), and the DELETE would wipe every item
+        if (criteria == null || !(criteria.hasPurchaseItemId() || criteria.hasPurchaseId() || criteria.hasProductId()
+                || criteria.hasAmount() || criteria.hasPrice() || criteria.hasUserId() || criteria.hasAnyOf())) {
+            throw new InvalidRequestException("delete of PurchaseItem without any criterion");
+        }
         return dsl().deleteFrom(EN_PURCHASEITEM)
                 .where(applyConditions(EN_PURCHASEITEM, criteria))
                 .execute();

@@ -116,7 +116,7 @@ public class CubeNavigation<T extends CubeApplication> {
                     if (presenter != null) {
                         presenter.applyParameters(this.sourceIntent, false, i == iLast);
                     } else {
-                        LOG.debug("Missing presenter for ID=" + presenter);
+                        LOG.debug("Missing presenter for ID=" + presenterId);
                     }
                 } catch (Exception otherCaught) {
                     LOG.debug("Restoring source state: " + caught.getMessage());
@@ -144,11 +144,10 @@ public class CubeNavigation<T extends CubeApplication> {
                 curPresenterMap.remove(holder.id);
             }
 
-            // Release non-accepted created and replaced presenters (leaf-first)
+            // Release the presenters left out (leaf-first): the current ones off the new path, and the ones made here —
+            // or by a navigation this one interrupted — that it did not keep
             newPresenterMap.putAll(curPresenterMap);
-            if (curPresenterMap.size() > 0) {
-                releasePresenters(newPresenterMap);
-            }
+            releasePresenters(newPresenterMap);
 
             // Update the existing map in-place
             this.app.presenterMap.clear();

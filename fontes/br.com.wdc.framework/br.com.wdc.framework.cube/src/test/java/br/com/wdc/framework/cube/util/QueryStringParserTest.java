@@ -231,4 +231,19 @@ public class QueryStringParserTest {
 		var intent = parseQuery("%6Bey=val");
 		assertEquals("val", intent.getParameterValue("key"));
 	}
+
+	// ── Round trip with the builder ────────────────────────────────────
+
+	@Test
+	public void whatTheBuilderWrites_readsBackTheSame() {
+		var value = "a&b=c %d+e/f?g#h é 😀";
+		var builder = new QueryStringBuilder();
+		builder.appendValue("q", value);
+		builder.appendValue("id", 42L);
+		var text = builder.toString();
+		assertEquals("id=42 stays readable", true, text.endsWith("&id=42"));
+		var intent = parseQuery(text);
+		assertEquals(value, intent.getParameterValue("q"));
+		assertEquals("42", intent.getParameterValue("id"));
+	}
 }

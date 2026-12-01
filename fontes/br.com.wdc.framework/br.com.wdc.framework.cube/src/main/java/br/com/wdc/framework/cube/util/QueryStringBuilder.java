@@ -1,5 +1,6 @@
 package br.com.wdc.framework.cube.util;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
@@ -20,10 +21,9 @@ public class QueryStringBuilder {
                 if (!this.query.isEmpty()) {
                     this.query.append('&');
                 }
-                this.query.append(name);
+                encode(this.query, name);
                 this.query.append('=');
-
-                this.query.append(svalue);
+                encode(this.query, svalue);
             }
 
         }
@@ -47,6 +47,24 @@ public class QueryStringBuilder {
             }
         }
         return this;
+    }
+
+    private static final String HEX = "0123456789ABCDEF";
+
+    /**
+     * Percent-encodes in UTF-8 all but the unreserved characters (RFC 3986): a value with {@code &}, {@code =},
+     * {@code %}, {@code +} or a space reads back the same through {@link QueryStringParser}.
+     */
+    static void encode(StringBuilder out, String text) {
+        for (byte b : text.getBytes(StandardCharsets.UTF_8)) {
+            int c = b & 0xFF;
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
+                    || c == '_' || c == '~') {
+                out.append((char) c);
+            } else {
+                out.append('%').append(HEX.charAt(c >> 4)).append(HEX.charAt(c & 0xF));
+            }
+        }
     }
 
     @Override

@@ -306,10 +306,6 @@ public class RemoteApplicationSupport {
 
     public void safeGo(String path) {
         var intent = CubeIntent.parse(path);
-        if (intent.getPlace() == null) {
-            intent.setPlace(host.getCubeApp().getRootPlace());
-        }
-
         var actualSignature = intent.removeParameter("sign");
         if (!security.verify(intent.toString(), actualSignature == null ? null : String.valueOf(actualSignature))) {
             this.updateHistory();
@@ -524,8 +520,8 @@ public class RemoteApplicationSupport {
         try {
             this.commitComputedState();
             var dirtyViews = this.drainDirtyViews();
-            if (requestId == null && dirtyViews.isEmpty()) {
-                return;
+            if (requestId == null && dirtyViews.isEmpty() && !this.historyDirty) {
+                return; // outside a request, only what changed goes: views, or the address
             }
             this.writeAndSendResponse(requestId, dirtyViews);
         } finally {
@@ -671,10 +667,6 @@ public class RemoteApplicationSupport {
     // :: Response Phase
 
     private void writeAndSendResponse(Long requestId, List<RemoteViewImpl> dirtyViews) {
-        if (requestId == null && dirtyViews.isEmpty() && !this.historyDirty) {
-            return;
-        }
-
         this.doUpdateHistory();
 
         var strWriter = new StringWriter();

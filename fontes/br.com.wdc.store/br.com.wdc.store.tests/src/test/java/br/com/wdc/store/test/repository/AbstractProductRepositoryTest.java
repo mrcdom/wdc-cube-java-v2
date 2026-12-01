@@ -368,7 +368,9 @@ public abstract class AbstractProductRepositoryTest {
 			repo().delete(new ProductCriteria());
 			fail("delete without a key should be refused");
 		} catch (InvalidRequestException expected) {
-			// Local or through the API (400): the same request refused, and nothing deleted
+			// Local or through the API (400): the same request refused by the guard — not by a foreign key that
+			// happens to stop the DELETE — and nothing deleted
+			assertTrue(expected.getMessage(), expected.getMessage().contains("without the key"));
 			assertEquals(4, repo().count(new ProductCriteria()));
 		}
 	}

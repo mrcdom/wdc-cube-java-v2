@@ -129,6 +129,38 @@ public class CubePlaceTest {
         assertEquals(List.of("root", "b+!", "a1-", "a-"), app.log);
     }
 
+    /**
+     * A presenter that sends the navigation elsewhere, on the session's first navigation: the presenters the interrupted
+     * navigation made and the new one does not keep are released — none of them was current, which is no reason to
+     * keep them.
+     */
+    @Test
+    public void aRedirectOnTheFirstNavigation_releasesWhatTheInterruptedOneMade() {
+        var root = CubePlace.root("redirects", (TestApp a) -> new LoggingPresenter(a, "root"));
+        var elsewhere = root.child("elsewhere", (TestApp a) -> new LoggingPresenter(a, "elsewhere"));
+        var guard = root.child("guard", (TestApp a) -> new LoggingPresenter(a, "guard") {
+            @Override
+            public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+                super.applyParameters(intent, initialization, deepest);
+                app.navigate(elsewhere, new CubeIntent());
+                return false;
+            }
+        });
+        var inside = guard.child("inside", (TestApp a) -> new LoggingPresenter(a, "inside"));
+        var app = new TestApp() {
+            @Override
+            public CubePlace getRootPlace() {
+                return root;
+            }
+        };
+
+        app.navigate(inside, new CubeIntent());
+
+        assertSame(elsewhere, app.getLastPlace());
+        assertTrue("the guard the redirect left behind is released: " + app.log, app.log.contains("guard-"));
+        assertFalse(app.log.contains("root-"));
+    }
+
     /** A presenter that stops the composition (goAhead = false): it is where the screen is, and the current place. */
     @Test
     public void aCompositionThatStops_leavesTheCurrentPlaceWhereItStopped() {
