@@ -2,6 +2,7 @@ package br.com.wdc.store.domain.purchase;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,6 +13,7 @@ import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.SerializationToken;
 import br.com.wdc.framework.domain.codec.ModelCodec;
 import br.com.wdc.framework.domain.criteria.CriterionCodec;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionCollectionCodec;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.store.domain.product.ProductCodec;
@@ -53,6 +55,19 @@ public class PurchaseCodec implements ModelCodec<Purchase, PurchaseCriteria> {
 	}
 
 	/** Rehydrates the embedded criteria of the projected collection, through the item codec. */
+	/** The purchase date, in ISO 8601 with its offset; anything else is the request's fault (400), not the server's. */
+	private static OffsetDateTime readBuyDate(ExtensibleObjectInput in) {
+		var text = InputCoerceUtils.asString(in);
+		if (text == null) {
+			return null;
+		}
+		try {
+			return OffsetDateTime.parse(text, DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+		} catch (DateTimeParseException e) {
+			throw new InvalidRequestException("buyDate: not an ISO 8601 date-time with an offset");
+		}
+	}
+
 	private static PurchaseItemCriteria readItemCriteria(ExtensibleObjectInput in) {
 		var criteria = new PurchaseItemCriteria();
 		in.beginObject();
@@ -135,8 +150,7 @@ public class PurchaseCodec implements ModelCodec<Purchase, PurchaseCriteria> {
 			switch (in.nextName()) {
 				case "id" -> purchase.withId(InputCoerceUtils.asLong(in));
 				case "buyDate" -> {
-					var s = InputCoerceUtils.asString(in);
-					if (s != null) purchase.withBuyDate(OffsetDateTime.parse(s, DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+					purchase.withBuyDate(readBuyDate(in));
 				}
 				case "user" -> {
 					if (in.peek() == SerializationToken.NULL) { in.nextNull(); }
@@ -171,8 +185,7 @@ public class PurchaseCodec implements ModelCodec<Purchase, PurchaseCriteria> {
 			switch (in.nextName()) {
 				case "id" -> { entity.withId(InputCoerceUtils.asLong(in)); projection.withId(pv.i64); }
 				case "buyDate" -> {
-					var s = InputCoerceUtils.asString(in);
-					if (s != null) entity.withBuyDate(OffsetDateTime.parse(s, DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+					entity.withBuyDate(readBuyDate(in));
 					projection.withBuyDate(pv.offsetDateTime);
 				}
 				case "user" -> {
