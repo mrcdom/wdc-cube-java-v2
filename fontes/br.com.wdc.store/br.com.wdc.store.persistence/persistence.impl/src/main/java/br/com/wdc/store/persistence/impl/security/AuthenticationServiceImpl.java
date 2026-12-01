@@ -135,7 +135,7 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 			return null;
 		}
 
-		var session = cache.refresh(refreshToken);
+		var session = cache.refresh(refreshToken, this::findUserById);
 		if (session == null) {
 			return null;
 		}
@@ -153,6 +153,13 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 	public void logout(String refreshToken) {
 		if (refreshToken != null) {
 			cache.removeByRefreshToken(refreshToken);
+		}
+	}
+
+	@Override
+	public void endSessionsOf(Long userId) {
+		if (userId != null) {
+			cache.endSessionsOf(userId);
 		}
 	}
 
@@ -217,6 +224,15 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 		} catch (RuntimeException e) {
 			LOG.error("Evicting expired sessions", e);
 		}
+	}
+
+	/** The user's login and roles as stored now; {@code null} when there is no such user. */
+	private User findUserById(long userId) {
+		var pv = ProjectionValues.INSTANCE;
+		return rawUserRepo.fetchById(userId, new User()
+				.withId(pv.i64)
+				.withUserName(pv.str)
+				.withRoles(pv.str));
 	}
 
 	/** The user's id, login, verifier and roles; {@code null} when there is no such user. */

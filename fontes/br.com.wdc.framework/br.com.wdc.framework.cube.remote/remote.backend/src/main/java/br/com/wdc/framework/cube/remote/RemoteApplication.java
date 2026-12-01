@@ -50,6 +50,16 @@ public interface RemoteApplication {
         getSupport().setWsSession(ctx);
     }
 
+    /** See {@link RemoteApplicationSupport#claimIfIdle}. */
+    default boolean claimIfIdle() {
+        return getSupport().claimIfIdle();
+    }
+
+    /** See {@link RemoteApplicationSupport#isReleased}. */
+    default boolean isReleased() {
+        return getSupport().isReleased();
+    }
+
     /** Lets go of the connection, if it is still the one attached; see {@link RemoteApplicationSupport#detachWsSession}. */
     default boolean detachWsSession(String wsSessionId) {
         return getSupport().detachWsSession(wsSessionId);

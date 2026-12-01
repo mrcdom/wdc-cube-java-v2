@@ -76,8 +76,8 @@ public class DataAccess<E, C extends Criteria> {
         this.grants = List.copyOf(grants);
     }
 
-    static <E, C extends Criteria> DataAccess<E, C> unrestricted(EntityDescriptor<E, C> entity) {
-        return new Unrestricted<>(entity);
+    static <E, C extends Criteria> DataAccess<E, C> unrestricted(DataPolicy<E, C> policy) {
+        return new Unrestricted<>(policy);
     }
 
     // :: Reading
@@ -172,7 +172,8 @@ public class DataAccess<E, C extends Criteria> {
                     field.setRaw(fetch, children);
                     nested.put(fieldName, shape);
                 } else {
-                    field.mark(fetch);
+                    // asked by key only: the related policy still decides which of its rows come, and that they may
+                    field.setRaw(fetch, keysThrough(field, access, trim, nested, fieldName));
                 }
             }
             }
@@ -182,6 +183,17 @@ public class DataAccess<E, C extends Criteria> {
             entity.merge(fetch, grant.rows().projection());
         }
         return new Shape(fields, readers, nested, fetch);
+    }
+
+    /** The keys of a collection's rows, restricted by the related policy as a read of them with no fields would be. */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    private Object keysThrough(EntityDescriptor.Field<E, ?> field, DataAccess<?, ?> access, boolean trim,
+            Map<String, DataAccess<?, ?>.Shape> nested, String fieldName) {
+        var target = (EntityDescriptor) field.targetEntity();
+        var childCriteria = (Criteria) target.newCriteria();
+        var shape = ((DataAccess) access).shape(target.projectionOf(Set.of()), childCriteria, trim);
+        nested.put(fieldName, shape);
+        return new ProjectionList<>(shape.fetch, childCriteria);
     }
 
     /** Whether no grant reads this entity — then, in a default shape, a relation to it goes by key, a collection out. */
@@ -278,7 +290,31 @@ public class DataAccess<E, C extends Criteria> {
      * to this one.
      */
     public void checkCreate(E row) {
+        requireNoKeys(entity, row);
         checkCreate(row, null);
+    }
+
+    /**
+     * A new row, and every row of its collections, comes without its key: the server assigns it. A key a client chose
+     * would be written as it came — planted ahead of the sequence, it would fail every later insert, and whether it
+     * collides would tell the client which rows exist.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    static <T> void requireNoKeys(EntityDescriptor<T, ?> entity, T row) {
+        if (row == null) {
+            return;
+        }
+        if (entity.key().isSet(row)) {
+            throw new InvalidRequestException("the key of a new " + entity.name() + " is assigned by the server");
+        }
+        for (var fieldName : entity.fieldNames()) {
+            var field = entity.field(fieldName);
+            if (field.kind() == Kind.COLLECTION && field.get(row) instanceof List<?> children) {
+                for (var child : children) {
+                    requireNoKeys((EntityDescriptor) field.targetEntity(), child);
+                }
+            }
+        }
     }
 
     /** @param owner the relation that points to the row this one is created inside, set by the owner's check */
@@ -479,13 +515,43 @@ public class DataAccess<E, C extends Criteria> {
     /** Security off: every request passes as it came. */
     private static final class Unrestricted<E, C extends Criteria> extends DataAccess<E, C> {
 
-        Unrestricted(EntityDescriptor<E, C> entity) {
-            super(entity, null, List.of());
+        private final DataPolicy<E, C> policy;
+
+        Unrestricted(DataPolicy<E, C> policy) {
+            super(policy.entity(), null, List.of());
+            this.policy = policy;
         }
 
         @Override
         public ReadPlan<E> prepareRead(C criteria) {
-            return row -> row;
+            return row -> {
+                clearUnread(policy, row, new IdentityHashMap<>());
+                return row;
+            };
+        }
+
+        /** Clears, in the row and in the rows it relates, the fields no one may read ({@link DataPolicy#unreadByAnyone}). */
+        @SuppressWarnings({ "unchecked", "rawtypes" })
+        private static void clearUnread(DataPolicy policy, Object row, IdentityHashMap<Object, Boolean> seen) {
+            if (row == null || seen.put(row, Boolean.TRUE) != null) {
+                return;
+            }
+            var entity = policy.entity();
+            Set<String> unread = policy.unreadByAnyone();
+            for (var fieldName : (Set<String>) entity.fieldNames()) {
+                var field = entity.field(fieldName);
+                if (field.kind() == Kind.VALUE) {
+                    if (unread.contains(fieldName)) {
+                        field.clear(row);
+                    }
+                } else if (field.get(row) instanceof List<?> children) {
+                    for (var child : children) {
+                        clearUnread(field.targetPolicy(), child, seen);
+                    }
+                } else {
+                    clearUnread(field.targetPolicy(), field.get(row), seen);
+                }
+            }
         }
 
         @Override
@@ -495,7 +561,7 @@ public class DataAccess<E, C extends Criteria> {
 
         @Override
         public void checkCreate(E row) {
-            // unrestricted
+            requireNoKeys(((DataAccess<E, C>) this).entity, row); // the one rule that is not about who asks
         }
 
         @Override

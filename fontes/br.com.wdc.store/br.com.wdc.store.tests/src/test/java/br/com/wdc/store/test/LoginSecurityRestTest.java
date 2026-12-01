@@ -21,7 +21,6 @@ import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExternalResource;
-import org.junit.rules.RuleChain;
 
 import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
@@ -31,7 +30,6 @@ import br.com.wdc.framework.domain.security.AuthenticationService;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.framework.domain.security.Scram;
 import br.com.wdc.framework.domain.security.ScramVerifier;
-import br.com.wdc.store.domain.StoreConfig;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCodec;
 import br.com.wdc.store.domain.user.UserCriteria;
@@ -54,30 +52,8 @@ import br.com.wdc.store.test.util.TestEnvironment;
  */
 public class LoginSecurityRestTest {
 
-    /**
-     * The limit per address goes off for this class, before its server reads it: the waits here are the per-account
-     * ones, and their many sign-ins would otherwise stop at the address's (AuthRateLimitTest has that one).
-     */
-    private static final ExternalResource NO_ADDRESS_LIMIT = new ExternalResource() {
-        private int before;
-
-        @Override
-        protected void before() {
-            before = StoreConfig.getAuthRequestsPerMinute();
-            StoreConfig.Internals.setAuthRequestsPerMinute(0);
-        }
-
-        @Override
-        protected void after() {
-            StoreConfig.Internals.setAuthRequestsPerMinute(before);
-        }
-    };
-
-    public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.REST).withSecurity();
-
     @ClassRule
-    public static RuleChain classRules = RuleChain.outerRule(NO_ADDRESS_LIMIT)
-            .around(env);
+    public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.REST).withSecurity();
 
     @Rule
     public ExternalResource resetDb = new ResetDatabaseRule(env);

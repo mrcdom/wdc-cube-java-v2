@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -23,12 +24,15 @@ import org.junit.rules.ExternalResource;
 import br.com.wdc.framework.domain.security.AuthenticationService.AuthResult;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.framework.domain.security.Scram;
+import br.com.wdc.store.domain.user.User;
+import br.com.wdc.store.domain.user.UserCriteria;
 import br.com.wdc.store.domain.user.UserRepository;
 import br.com.wdc.store.persistence.impl.StoreDSLContext;
 import br.com.wdc.store.persistence.impl.scheme.Tables;
 import br.com.wdc.store.persistence.impl.security.AuthenticationServiceImpl;
 import br.com.wdc.store.persistence.impl.security.LoginThrottle;
 import br.com.wdc.store.persistence.impl.security.SessionEvents;
+import br.com.wdc.store.scripts.sgbd.DBReset;
 import br.com.wdc.store.test.util.ResetDatabaseRule;
 import br.com.wdc.store.test.util.TestEnvironment;
 
@@ -210,5 +214,60 @@ public class SessionsAcrossInstancesTest {
                     .encodeToString(iv)));
         }
         assertTrue("several sessions sealed: " + ivs.size(), ivs.size() >= 2);
+    }
+
+    /** A logout with a refresh token already spent — renewed elsewhere — does not end the session that goes on. */
+    @Test
+    public void aLogoutWithASpentRefreshToken_leavesTheSessionLive() {
+        var c = instance(SessionEvents.NONE);
+        var d = instance(SessionEvents.NONE);
+        var signedIn = signIn(c, c);
+        assertNotNull(d.resolveToken(signedIn.accessToken())); // d holds the copy with the first refresh token
+
+        var renewed = c.refresh(signedIn.refreshToken());
+        d.logout(signedIn.refreshToken());
+
+        assertNotNull("the renewed session goes on", c.resolveToken(renewed.accessToken()));
+        assertNotNull(instance(SessionEvents.NONE).refresh(renewed.refreshToken()));
+    }
+
+    /** A renewal carries the roles the user has now, not the ones signed in with. */
+    @Test
+    public void aRenewal_carriesTheUsersRolesAsTheyAreNow() {
+        var signedIn = signIn(a, a);
+        UserRepository.BEAN.get()
+                .update(new User()
+                        .withId(DBReset.JOHN_DOE_ID)
+                        .withRoles("MANAGER"));
+
+        var renewed = a.refresh(signedIn.refreshToken());
+        assertEquals(Set.of("MANAGER"), a.resolveToken(renewed.accessToken())
+                .roles());
+    }
+
+    /** A user who no longer exists renews nothing, and the session ends. */
+    @Test
+    public void aDeletedUser_renewsNothing() {
+        var signedIn = signIn(a, a);
+        UserRepository.BEAN.get()
+                .delete(new UserCriteria()
+                        .withUserId(DBReset.JOHN_DOE_ID));
+
+        assertNull(a.refresh(signedIn.refreshToken()));
+        assertNull(b.resolveToken(signedIn.accessToken()));
+    }
+
+    /** Ending a user's sessions ends them on every instance. */
+    @Test
+    public void endingAUsersSessions_endsThemEverywhere() {
+        var one = signIn(a, a);
+        var two = signIn(b, b);
+        assertNotNull(a.resolveToken(two.accessToken()));
+
+        a.endSessionsOf(DBReset.JOHN_DOE_ID);
+
+        assertNull(a.resolveToken(one.accessToken()));
+        assertNull("told, b drops its copies", b.resolveToken(two.accessToken()));
+        assertNull(b.resolveToken(one.accessToken()));
     }
 }

@@ -10,8 +10,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongFunction;
 
 import br.com.wdc.framework.commons.log.Log;
+import br.com.wdc.store.domain.security.Role;
+import br.com.wdc.store.domain.user.User;
 
 /**
  * The users' sessions: kept in the database ({@link SessionStore}), so that any backend instance answers for a session
@@ -65,10 +68,11 @@ public final class AccessContextCache {
 	}
 
 	/**
-	 * Renews the access token using the refresh token: the same session, with a new refresh token and a new key. Returns
-	 * null if the refresh token is unknown, already used, or past its window.
+	 * Renews the access token using the refresh token: the same session, with a new refresh token and a new key, and
+	 * the user's current roles and login ({@code currentUser}). Returns null if the refresh token is unknown, already
+	 * used, or past its window, or the user no longer exists (the session then ends).
 	 */
-	public AccessContext refresh(String refreshToken) {
+	public AccessContext refresh(String refreshToken, LongFunction<User> currentUser) {
 		var existing = heldByRefreshToken(refreshToken);
 		if (existing == null) {
 			existing = store.findByRefreshToken(refreshToken);
@@ -81,8 +85,15 @@ public final class AccessContextCache {
 			return null;
 		}
 
-		var renewed = new AccessContext(existing.sessionId(), existing.userId(), existing.userName(), existing.roles(),
-				generateRsaKeyPair(), Instant.now().plus(ACCESS_TOKEN_TTL), UUID.randomUUID().toString());
+		// the user as stored now: a renewal carries the roles and login the user has, not the ones signed in with
+		var user = currentUser.apply(existing.userId());
+		if (user == null) {
+			end(existing.sessionId());
+			return null;
+		}
+		var renewed = new AccessContext(existing.sessionId(), existing.userId(), user.userName(),
+				Role.names(Role.parse(user.roles())), generateRsaKeyPair(), Instant.now().plus(ACCESS_TOKEN_TTL),
+				UUID.randomUUID().toString());
 		if (!store.renew(renewed, refreshToken)) {
 			// renewed meanwhile, here or on another instance: this refresh token is spent
 			drop(existing.sessionId());
@@ -116,6 +127,10 @@ public final class AccessContextCache {
 		}
 		if (dropped.get() == droppedBefore) {
 			hold(stored);
+			// a notice or an end that came between the check and the hold must still win
+			if (dropped.get() != droppedBefore) {
+				release(stored);
+			}
 		}
 		return stored;
 	}
@@ -126,15 +141,24 @@ public final class AccessContextCache {
 	 * @return true if the session was found and removed
 	 */
 	public boolean removeByRefreshToken(String refreshToken) {
-		var sessionId = sessionIdByRefreshToken.get(refreshToken);
-		if (sessionId == null) {
-			var stored = store.findByRefreshToken(refreshToken);
-			if (stored == null) {
-				return false;
+		// The database says whether the token is the session's current one: a copy held here may be an older one, renewed
+		// on another instance — its spent token must not end the live session.
+		var stored = store.findByRefreshToken(refreshToken);
+		if (stored == null) {
+			var held = heldByRefreshToken(refreshToken);
+			if (held != null) {
+				drop(held.sessionId()); // a stale copy: let go of it, the session goes on
 			}
-			sessionId = stored.sessionId();
+			return false;
 		}
-		return end(sessionId);
+		return end(stored.sessionId());
+	}
+
+	/** Ends every session of the user, here and on the other instances. */
+	public void endSessionsOf(Long userId) {
+		for (var sessionId : store.sessionIdsOf(userId)) {
+			end(sessionId);
+		}
 	}
 
 	/**
@@ -181,10 +205,22 @@ public final class AccessContextCache {
 		sessionIdByRefreshToken.put(ctx.refreshToken(), ctx.sessionId());
 	}
 
+	/**
+	 * Lets go of the copy. Counts as a drop for the reads under way ({@link #getBySessionId}), so that one which read the
+	 * session before it ended or was renewed here does not put it back.
+	 */
 	private void drop(String sessionId) {
+		dropped.incrementAndGet();
 		var ctx = bySessionId.remove(sessionId);
 		if (ctx != null) {
 			sessionIdByRefreshToken.remove(ctx.refreshToken(), sessionId);
+		}
+	}
+
+	/** Lets go of this very copy, if it is still the one held. */
+	private void release(AccessContext ctx) {
+		if (bySessionId.remove(ctx.sessionId(), ctx)) {
+			sessionIdByRefreshToken.remove(ctx.refreshToken(), ctx.sessionId());
 		}
 	}
 
@@ -198,7 +234,6 @@ public final class AccessContextCache {
 	}
 
 	private void changedElsewhere(String sessionId) {
-		dropped.incrementAndGet();
 		SecurityMeters.CHANGED_ELSEWHERE.increment();
 		drop(sessionId);
 	}

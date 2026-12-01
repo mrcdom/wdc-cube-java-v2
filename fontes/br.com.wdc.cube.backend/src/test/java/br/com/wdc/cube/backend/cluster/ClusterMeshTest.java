@@ -27,7 +27,7 @@ public class ClusterMeshTest {
 
     /** Short retries and pings: a slow machine must not outlast the waits below. */
     private static final ClusterMesh.Timing FAST = new ClusterMesh.Timing(Duration.ofMillis(100), Duration.ofMillis(500),
-            Duration.ofMillis(500));
+            Duration.ofMillis(500), Duration.ofMillis(500));
 
     private static final class Node {
 
@@ -145,6 +145,46 @@ public class ClusterMeshTest {
         waitFor("b received", () -> b2.received.contains("after"));
         assertEquals("what was published while it was down waited, in order", List.of("while-b-was-down", "after"),
                 b2.received);
+    }
+
+    /**
+     * A peer that opens the socket and then says nothing — it went silent between the upgrade and its challenge —
+     * sends no close either: the link gives up on it after the handshake time and connects again.
+     */
+    @Test
+    public void aPeerSilentInTheHandshake_isGivenUpOn_andTriedAgain() throws InterruptedException {
+        var opened = new AtomicInteger();
+        var silent = Javalin.create(config -> config.routes.ws(ClusterMesh.PATH, ws -> ws.onConnect(
+                ctx -> opened.incrementAndGet())))
+                .start("127.0.0.1", 0);
+        try {
+            var a = node();
+            a.mesh.start(List.of("ws://127.0.0.1:" + silent.port()));
+            waitFor("connected again after giving up", () -> opened.get() >= 3);
+            assertEquals(0, a.mesh.readyLinks());
+        } finally {
+            silent.stop();
+        }
+    }
+
+    /** A connection to an instance that never proves the key is closed by it after the handshake time. */
+    @Test
+    public void aConnectionThatNeverProvesTheKey_isClosed() throws Exception {
+        var a = node();
+        var closed = new java.util.concurrent.CompletableFuture<Integer>();
+        var http = java.net.http.HttpClient.newHttpClient();
+        http.newWebSocketBuilder()
+                .buildAsync(java.net.URI.create(a.address() + ClusterMesh.PATH), new java.net.http.WebSocket.Listener() {
+                    @Override
+                    public java.util.concurrent.CompletionStage<?> onClose(java.net.http.WebSocket ws, int code,
+                            String reason) {
+                        closed.complete(code);
+                        return null;
+                    }
+                })
+                .get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals("closed, refused", ClusterMesh.CLOSE_REFUSED, (int) closed.get(10, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(Set.of(), a.mesh.connectedPeers());
     }
 
     @Test

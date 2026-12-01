@@ -54,6 +54,16 @@ public class RemoteApplicationRegistryTest {
         }
 
         @Override
+        public boolean claimIfIdle() {
+            return !released; // no socket ever holds it
+        }
+
+        @Override
+        public boolean isReleased() {
+            return released;
+        }
+
+        @Override
         public void release() {
             released = true;
             registry.remove(id);

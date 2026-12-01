@@ -5,6 +5,8 @@ import java.util.Base64;
 
 import javax.crypto.Cipher;
 
+import br.com.wdc.framework.domain.projection.ProjectionValues;
+import br.com.wdc.framework.domain.security.AuthenticationService;
 import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
@@ -124,11 +126,22 @@ public class UserApiController {
                 (row, projection) -> repo().fetchById(row.id(), projection));
         storablePassword(data.entity());
         boolean success = reachable && repo().update(data.entity(), null, data.projection());
+        if (success && (data.projection().roles() != null || data.projection().userName() != null)) {
+            // what the user's sessions decide with changed: they end, and a new sign-in carries the new roles
+            endSessionsOf(data.entity().id());
+        }
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
         writer.endObject();
         json(ctx, writer);
+    }
+
+    private static void endSessionsOf(Long userId) {
+        var auth = AuthenticationService.BEAN.get();
+        if (auth != null) {
+            auth.endSessionsOf(userId);
+        }
     }
 
     // :: Delete
@@ -154,7 +167,13 @@ public class UserApiController {
         var reader = new JsonStreamReader(ctx.body());
         var criteria = readCriteria(reader);
         access.restrictDelete(criteria);
+        var deleted = repo().fetch(criteria.withProjection(new User()
+                .withId(ProjectionValues.INSTANCE.i64)));
         int count = repo().delete(criteria);
+        // a deleted user's sessions end with the user
+        for (var user : deleted) {
+            endSessionsOf(user.id());
+        }
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("count").value(count);

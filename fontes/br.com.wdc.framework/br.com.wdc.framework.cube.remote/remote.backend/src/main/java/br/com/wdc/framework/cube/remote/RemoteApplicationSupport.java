@@ -74,6 +74,8 @@ public class RemoteApplicationSupport {
     private transient volatile @SuppressWarnings("java:S2065") WsContext wsSession;
     private String clientIp;
     private final Object wsSessionLock = new Object();
+    /** Let go of ({@link #release}, {@link #claimIfIdle}); guarded by {@link #wsSessionLock}. */
+    private boolean released;
 
     private RemoteBrowserPresenter browserPresenter;
     private RemoteApplication owner;
@@ -153,7 +155,34 @@ public class RemoteApplicationSupport {
     }
 
     public void release() {
+        synchronized (this.wsSessionLock) {
+            this.released = true;
+        }
         this.browserPresenter.release();
+    }
+
+    /**
+     * Marks the session let go of if no socket holds it — in one step with the attach of a socket
+     * ({@link #setWsSession}), so a reconnection attaching it at that moment either keeps it or finds it gone, never
+     * attaches to a session being torn down.
+     *
+     * @return whether it was idle, and is now let go of: the caller releases it
+     */
+    public boolean claimIfIdle() {
+        synchronized (this.wsSessionLock) {
+            if (this.wsSession != null || this.released) {
+                return false;
+            }
+            this.released = true;
+            return true;
+        }
+    }
+
+    /** Whether the session was let go of: a message must not reach it. */
+    public boolean isReleased() {
+        synchronized (this.wsSessionLock) {
+            return this.released;
+        }
     }
 
     // :: Instance ID generation
@@ -171,6 +200,9 @@ public class RemoteApplicationSupport {
     public void setWsSession(WsContext wsSession) {
         boolean attached;
         synchronized (this.wsSessionLock) {
+            if (this.released && wsSession != null) {
+                return; // let go of: a socket that comes now finds it gone, and the session is made anew
+            }
             attached = wsSession != null && this.wsSession != wsSession;
             this.wsSession = wsSession;
             this.clientIp = wsSession != null ? resolveClientIp(wsSession) : "127.0.0.1";

@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 
-import br.com.wdc.store.domain.StoreConfig;
 import br.com.wdc.store.test.util.TestEnvironment;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -28,13 +27,10 @@ class AuthHostileInputProperties {
     private static TestEnvironment env;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
-    private static int limitBefore;
-
     @BeforeContainer
     static void start() {
-        // without the per-address limit: under it, most calls would be a 429 that never reads the body
-        limitBefore = StoreConfig.getAuthRequestsPerMinute();
-        StoreConfig.Internals.setAuthRequestsPerMinute(0);
+        // without the per-address limit (the environment's default): under it, most calls would be a 429 that never
+        // reads the body
         env = new TestEnvironment(TestEnvironment.Mode.REST)
                 .withSecurity();
         env.start();
@@ -44,7 +40,6 @@ class AuthHostileInputProperties {
     @AfterContainer
     static void stop() {
         env.stop();
-        StoreConfig.Internals.setAuthRequestsPerMinute(limitBefore);
     }
 
     static final List<String> AUTH = List.of("/api/auth/challenge", "/api/auth/login", "/api/auth/refresh",

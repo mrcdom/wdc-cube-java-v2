@@ -106,7 +106,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             step.set(EN_PRODUCT.PRICE, price);
         }
         if (product.description() != null) {
-            step.set(EN_PRODUCT.DESCRIPTION, product.description());
+            step.set(EN_PRODUCT.DESCRIPTION, ProductDescriptions.sanitized(product.description()));
         }
         if (imageOrNull(product.image()) != null) {
             step.set(EN_PRODUCT.IMAGE, product.image());
@@ -148,7 +148,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             hasChanges = true;
         }
         if (changed(newBean, oldBean, projection, p -> p.description())) {
-            step.set(EN_PRODUCT.DESCRIPTION, newBean.description());
+            step.set(EN_PRODUCT.DESCRIPTION, ProductDescriptions.sanitized(newBean.description()));
             hasChanges = true;
         }
         var imageChanged = changed(newBean, oldBean, projection, p -> p.image());
@@ -223,6 +223,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             }
         }
 
+        var generation = ProductImageCache.generation();
         var prjBean = new Product()
                 .withId(0L)
                 .withImage(new byte[0]);
@@ -232,7 +233,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             throw new NotFoundException("Product not found: " + productId);
         }
         if (!inTransaction) {
-            ProductImageCache.put(productId, product.image());
+            ProductImageCache.put(productId, product.image(), generation);
         }
         return product.image();
     }

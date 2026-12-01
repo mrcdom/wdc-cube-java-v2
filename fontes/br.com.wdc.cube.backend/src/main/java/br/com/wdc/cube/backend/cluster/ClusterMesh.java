@@ -20,10 +20,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 import javax.crypto.Mac;
@@ -78,12 +81,13 @@ public final class ClusterMesh implements AutoCloseable {
 
     /**
      * A dropped connection is opened again after {@code firstRetry}, doubling up to {@code maxRetry}; each connection is
-     * pinged every {@code ping}, and taken as dropped after three pings without an answer.
+     * pinged every {@code ping}, and taken as dropped after three pings without an answer. A connection has
+     * {@code handshake}, from opening, until both ends proved the key — either end gives up on it then.
      */
-    public record Timing(Duration firstRetry, Duration maxRetry, Duration ping) {
+    public record Timing(Duration firstRetry, Duration maxRetry, Duration ping, Duration handshake) {
 
         public static final Timing DEFAULT = new Timing(Duration.ofSeconds(1), Duration.ofSeconds(30),
-                Duration.ofSeconds(20));
+                Duration.ofSeconds(20), Duration.ofSeconds(10));
     }
 
     private final byte[] key;
@@ -276,8 +280,36 @@ public final class ClusterMesh implements AutoCloseable {
 
     private void accept(WsConnectContext ctx) {
         var challenge = random();
-        incoming.put(ctx.sessionId(), new Incoming(challenge));
+        var connection = new Incoming(challenge);
+        incoming.put(ctx.sessionId(), connection);
         ctx.send(json("protocol", PROTOCOL, "node", nodeId, "challenge", challenge));
+        // a connection that does not prove the key in time is closed: an unproven one holds a socket and nothing else
+        try {
+            pinger.schedule(() -> {
+                if (connection.peer == null && incoming.remove(ctx.sessionId(), connection)) {
+                    LOG.warn("Cluster connection closed: no proof of the key within {}", timing.handshake());
+                    ctx.closeSession(CLOSE_REFUSED, "refused");
+                }
+            }, timing.handshake().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException closing) {
+            // the mesh is closing
+        }
+    }
+
+    /** Whether {@code challenge} is one this instance sent to a connection made to it — a connection to itself. */
+    private boolean issuedHere(String challenge) {
+        for (var connection : incoming.values()) {
+            if (connection.challenge.equals(challenge)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What a peer named itself, as it may go to a log: printable characters only, and not too long. */
+    private static String loggable(String node) {
+        var printable = node.replaceAll("[^\\x20-\\x7E]", "?");
+        return printable.length() > 64 ? printable.substring(0, 64) + "..." : printable;
     }
 
     private void receive(WsMessageContext ctx) {
@@ -329,12 +361,12 @@ public final class ClusterMesh implements AutoCloseable {
             return;
         }
         if (!proven(text(message, "proof"), "client", connection.challenge, node)) {
-            refuse(ctx, "wrong proof from " + node);
+            refuse(ctx, "wrong proof from " + loggable(node));
             return;
         }
         var theirs = text(message, "challenge");
         if (theirs == null) {
-            refuse(ctx, "no challenge from " + node);
+            refuse(ctx, "no challenge from " + loggable(node));
             return;
         }
         connection.peer = node;
@@ -344,7 +376,7 @@ public final class ClusterMesh implements AutoCloseable {
             runHandler("missed", handler);
         }
         ctx.send(json("proof", prove("server", theirs, nodeId)));
-        LOG.info("Peer {} connected", node);
+        LOG.info("Peer {} connected", loggable(node));
     }
 
     private void refuse(WsContext ctx, String why) {
@@ -391,6 +423,9 @@ public final class ClusterMesh implements AutoCloseable {
 
         void stop() {
             stopped = true;
+            synchronized (this) {
+                ready = false; // a publish from now on waits in pending, and goes nowhere
+            }
             var connection = current;
             if (connection != null && connection.socket != null) {
                 connection.socket.abort();
@@ -410,8 +445,8 @@ public final class ClusterMesh implements AutoCloseable {
                 try {
                     http.newWebSocketBuilder()
                             .buildAsync(uri, connection)
-                            .get(10, TimeUnit.SECONDS);
-                    int code = connection.ended.get();
+                            .get(timing.handshake().toMillis(), TimeUnit.MILLISECONDS);
+                    int code = endOf(connection);
                     if (code == CLOSE_SELF) {
                         LOG.info("Cluster peer {} is this instance", uri);
                         return;
@@ -449,20 +484,38 @@ public final class ClusterMesh implements AutoCloseable {
             }
         }
 
+        /**
+         * How the connection ended. Until both ends proved the key it is given the handshake time: a peer that went
+         * silent in the middle of the handshake sends no close, and its connection would otherwise wait forever.
+         */
+        private int endOf(Connection connection) throws InterruptedException, ExecutionException {
+            try {
+                return connection.ended.get(timing.handshake().toMillis(), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException slow) {
+                if (!connection.wasReady) {
+                    LOG.warn("Cluster peer {}: no handshake within {}", uri, timing.handshake());
+                    connection.end(-1);
+                    return -1;
+                }
+                return connection.ended.get(); // ready: pings watch it from here
+            }
+        }
+
         void send(String message) {
             synchronized (this) {
-                if (!ready) {
+                var connection = current;
+                if (!ready || connection == null || connection.socket == null) {
                     pending.addLast(message);
                     if (pending.size() > MAX_PENDING) {
                         pending.removeFirst();
                     }
                     return;
                 }
-                var connection = current;
-                if (connection == null || connection.socket == null) {
-                    return;
+                try {
+                    sender.execute(() -> transmit(connection, message));
+                } catch (RejectedExecutionException stopping) {
+                    // the link is stopping: the message has nowhere to go
                 }
-                sender.execute(() -> transmit(connection, message));
             }
         }
 
@@ -553,6 +606,11 @@ public final class ClusterMesh implements AutoCloseable {
         @Override
         public void onOpen(WebSocket webSocket) {
             socket = webSocket;
+            if (link.current != this || link.stopped || closed) {
+                // it opened after its link gave up on it (the connect timed out) or stopped: nobody would close it
+                webSocket.abort();
+                return;
+            }
             webSocket.request(1);
         }
 
@@ -580,7 +638,9 @@ public final class ClusterMesh implements AutoCloseable {
                 var node = text(message, "node");
                 serverNode = node == null ? "" : node;
                 if (serverNode.equals(nodeId)) {
-                    end(CLOSE_SELF);
+                    // the name proves nothing — before the proof anyone may claim it; the challenge does: only a
+                    // connection to this very instance carries one it sent
+                    end(issuedHere(challengeOfPeer) ? CLOSE_SELF : -1);
                     return;
                 }
                 var hello = json("protocol", PROTOCOL, "node", nodeId, "proof",

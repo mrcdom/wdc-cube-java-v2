@@ -392,11 +392,17 @@ public final class DispatcherController {
                 app.getDataSecurity().useKey(key);
                 app.setWsSession(this.wsSession);
                 app.resetForReconnect();
+                registry.arrived(appId);
             }
         }
 
         private RemoteApplication getOrCreateApp(Map<String, Object> request) {
             RemoteApplication app = registry.get(appId);
+            if (app != null && app.isReleased()) {
+                // let go of while this connection was coming (it moved to another instance meanwhile): made anew
+                registry.remove(appId);
+                app = null;
+            }
 
             if (app == null) {
                 request.put(RemoteDataSecurity.CHANNEL_KEY, this.channelKey);

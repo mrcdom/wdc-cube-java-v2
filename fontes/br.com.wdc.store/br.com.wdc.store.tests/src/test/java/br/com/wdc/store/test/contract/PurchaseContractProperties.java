@@ -136,7 +136,7 @@ class PurchaseContractProperties {
 
     static String render(Purchase p, Side side) {
         var items = p.items() == null ? "null" : p.items().stream().map(i -> render(i, side)).toList().toString();
-        return "Purchase{id=" + label(p.id(), side.purchaseIds()) + ", buyDate=" + p.buyDate() + ", user="
+        return "Purchase{id=" + label(p.id(), side.purchaseIds()) + ", buyDate=" + dateOf(p.buyDate()) + ", user="
                 + (p.user() == null ? "null" : label(p.user().id(), side.userIds()) + "/" + text(p.user().name()))
                 + ", items=" + items + "}";
     }
@@ -157,6 +157,18 @@ class PurchaseContractProperties {
 
     enum UpdateMode {
         ONLY_VALUES, AGAINST_OLD_STATE, WITH_PROJECTION
+    }
+
+    /**
+     * A purchase inserted without a date is dated by the server when recorded: the two sides record it a few
+     * milliseconds apart, so a date of the last minutes reads as "now".
+     */
+    static String dateOf(OffsetDateTime date) {
+        if (date != null && Math.abs(java.time.Duration.between(date, OffsetDateTime.now())
+                .toMinutes()) < 5) {
+            return "now";
+        }
+        return String.valueOf(date);
     }
 
     record InsertPurchase(Ref user, OffsetDateTime buyDate) implements Op {

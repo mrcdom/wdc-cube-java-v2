@@ -85,7 +85,7 @@ public final class StoreCluster {
                 productId == null ? ALL_IMAGES : productId.toString()));
     }
 
-    /** Tells the remote view sessions made here, and lets go of the ones made elsewhere. */
+    /** Tells the remote view sessions whose client arrives here, and lets go of the ones whose client went elsewhere. */
     public Registration shareRemoteSessions(RemoteApplicationRegistry<?> registry) {
         mesh.on(REMOTE_SESSION_MADE, id -> {
             if (registry.releaseIdle(id)) {

@@ -117,7 +117,7 @@ Both answer **429** with the wait in `Retry-After` and in the body (`retryAfter`
 | Refresh token | Random UUID, one per device | 7 days; **rotated** on each refresh | The session, in the database (`EN_USER_SESSION`); secure client storage |
 | Persistent token ("remember me", remote hosts) | JWT without `sid` | 30 days | The client's `persistent-secure` storage |
 
-An access token names its session (`sid`) and is accepted only while **that session** is live (`AccessContextCache`); the session holds the user's role names and an ephemeral RSA-2048 key pair. Sessions are kept in the database (`EN_USER_SESSION`, the private key encrypted with AES-256-GCM under a key derived from `security.jwt.secret`), so any backend instance answers for a session made on another; each instance holds in memory the sessions it has read, and reads the database only for one it does not hold, or whose copy expired. A session renewed or ended on one instance is told to the others over their mesh ([running-several-instances.md](running-several-instances.md)), which drop their copy. The sign-in challenges in flight are in the database too (`EN_AUTH_NONCE`): a challenge from one instance is answered on another, and each nonce is used up once. Each device has its own session, with its own key; logout removes the session of its refresh token, and that device's access token stops working with it. The persistent token has no session, so it does not open the API; it only starts a new session (`loginWithPersistentToken`), which an access token cannot do.
+An access token names its session (`sid`) and is accepted only while **that session** is live (`AccessContextCache`); the session holds the user's role names and an ephemeral RSA-2048 key pair. Sessions are kept in the database (`EN_USER_SESSION`, the private key encrypted with AES-256-GCM under a key derived from `security.jwt.secret`), so any backend instance answers for a session made on another; each instance holds in memory the sessions it has read, and reads the database only for one it does not hold, or whose copy expired. A session renewed or ended on one instance is told to the others over their mesh ([running-several-instances.md](running-several-instances.md)), which drop their copy. The sign-in challenges in flight are in the database too (`EN_AUTH_NONCE`): a challenge from one instance is answered on another, and each nonce is used up once. Each device has its own session, with its own key; logout removes the session of its refresh token — the database's word on whether that token is still the current one, not a copy an instance holds — and that device's access token stops working with it. A renewal carries the roles and login the user has **now**, read from `EN_USER`, and ends the session of a user who no longer exists; changing a user's roles or login, or deleting the user, ends every session of that user on every instance (`AuthenticationService.endSessionsOf`). The persistent token has no session, so it does not open the API; it only starts a new session (`loginWithPersistentToken`), which an access token cannot do.
 
 On the server side the requester is a `SecurityContext` — user id, user name, **role names**, the session's private key — set by `SecurityFilter` in a `ThreadLocal` for each request and cleared afterwards. The authentication contracts (`AuthenticationService`, `SecurityContext`) are in the framework; the implementation (`AuthenticationServiceImpl`) is the application's.
 
@@ -155,10 +155,12 @@ The store's policies (`persistence.rest.security`):
 | Role | Users | Products | Purchases and items |
 |------|-------|----------|---------------------|
 | ADMIN | Every user: login, name, roles; creates, updates, deletes | Reads and writes | Every purchase: reads, creates, updates, deletes |
-| CUSTOMER | Its own user | Reads | Its own: reads and creates — a purchase is a receipt; no price on items |
+| CUSTOMER | Its own user | Reads | Its own: reads, and creates a purchase with its items at once — no date (the server's) and no price; a stored purchase is a receipt: no line is added to it |
 | MANAGER | Its own user in full; the others by name, login masked | Reads and writes | Its own: reads |
 
-No grant reads a password: it is written when a user is created or changed, and never read back.
+The backend does not start without `security.jwt.secret`: without it there would be no sign-in and no data policy, and the REST API would answer anyone everything. `security.insecure = true` lifts that for a local run only, and is logged.
+
+No grant reads a password: it is written when a user is created or changed, and never read back. A field no grant of any role reads is not returned even with security off, nor inside a relation (`purchase.user.password`).
 
 ### Rules
 
@@ -170,12 +172,13 @@ Each `RowScope` is written twice, and both must agree: `restrict(group, sc)` as 
 
 **Writing.**
 
-- Create: one grant allows every field sent, and reaches the new row.
+- Create: one grant allows every field sent, and reaches the new row. A new row — and each row of its collections — comes without its key, which the server assigns (400 otherwise): a key a client chose would be planted ahead of the sequence and fail every later insert, and whether it collides would tell which rows exist.
 - Update: one grant reaches the **stored** row, allows every changed field, and **still reaches the row after the change** — a grant over one's own rows cannot hand a row to someone else.
 - Delete: only the rows of grants that delete, filtered by fields those grants read.
 - A grant that masks a field cannot write it (refused when the policy is built), so a masked value echoed back is a 403, never an overwrite.
 - A relation is written by its key only.
-- What the server decides is not writable: the price of an item is the price of its product, read by a subquery in the `INSERT` itself, and recomputed by an update that touches the price or the product. A price sent by anyone, the ADMIN included, is not used.
+- What the server decides is not writable: the price of an item is the price of its product, read by a subquery in the `INSERT` itself, and recomputed by an update that touches the price or the product. A price sent by anyone, the ADMIN included, is not used. A purchase sent with no date is dated when it is recorded, and a customer sends none.
+- What the data must be holds whoever writes: a line has at least one unit; a product's description keeps only lists, paragraphs, emphasis and http(s) links (`ProductDescriptions`, sanitized on write) — every client draws it as markup, so whatever would run in a buyer's browser is dropped before it is stored.
 
 **Refusing, not trimming.** A forbidden request is a **403 naming the fields** (`not allowed to read user fields [password]`). Quietly trimming would make a screen show blanks with nobody knowing why. The client is not sent the policy: a correct client never asks for what its roles do not allow, so a 403 is an unexpected error, and the field list serves whoever reads the log.
 

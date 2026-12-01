@@ -141,6 +141,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
             step.set(EN_PURCHASEITEM.PRODUCTID, item.product().id());
         }
         if (item.amount() != null) {
+            requireAtLeastOne(item.amount());
             step.set(EN_PURCHASEITEM.AMOUNT, item.amount());
         }
         var price = priceOf(item);
@@ -208,6 +209,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
             hasChanges = true;
         }
         if (changed(newBean, oldBean, projection, pi -> pi.amount())) {
+            requireAtLeastOne(newBean.amount());
             step.set(EN_PURCHASEITEM.AMOUNT, newBean.amount());
             hasChanges = true;
         }
@@ -270,6 +272,13 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
 
 
     // :: Internal
+
+    /** A line of a purchase has at least one unit: zero or fewer is no purchase (and would make a negative total). */
+    private static void requireAtLeastOne(Integer amount) {
+        if (amount != null && amount < 1) {
+            throw new InvalidRequestException("amount: at least 1");
+        }
+    }
 
     private PurchaseItem projectionFrom(PurchaseItemCriteria criteria) {
         if (criteria != null && criteria.projection() != null) {
