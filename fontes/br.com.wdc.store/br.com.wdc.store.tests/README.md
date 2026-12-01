@@ -28,6 +28,10 @@ graph TD
     root --> Generated["MessagesCatalogTest, DesignTokensTest<br/><small>The UI texts and the design tokens: catalogs and generated code in step</small>"]
     root --> Misc["ApiResponseHeadersTest, StoreConfigTest,<br/>RemoteProtocolConformanceTest<br/><small>REST headers, the work directory, the remote protocol's fixtures</small>"]
 
+    root --> contract["contract/ — local × REST properties"]
+    root --> hostile["hostile/ — hostile input properties"]
+    root --> fault["fault/ — fault injection properties<br/><small>FaultProxy, FaultyDataSource</small>"]
+
     root --> mock["mock/"]
     mock --> AppMock["StoreApplicationMock.java"]
     mock --> viewimpl["viewimpl/ — View mocks"]
@@ -40,6 +44,7 @@ graph TD
     util --> BasePresentation["BasePresentationTest<br/><small>+ ApplicationMock</small>"]
     util --> Rules["ResetDatabaseRule, TestEnvironment"]
     util --> Executors["ScheduledExecutorForTest*<br/><small>Sync/Async/Delayed</small>"]
+    util --> Channel["RemoteChannelListener, HostErrorLog<br/><small>A remote channel client's side; the host's ERROR lines</small>"]
 ```
 
 ## Approach
@@ -83,6 +88,14 @@ The surfaces a client other than this project's can reach, sent what no client o
 - `ApiHostileInputProperties` — every repository operation of `docs/openapi.json`, with hostile bodies and path ids, security off so every write reads its body: never a 5xx, and every table still reads afterwards;
 - `AuthHostileInputProperties` — the sign-in endpoints with hostile bodies (the per-address limit off, so no call stops at a 429), and the repository API with forged tokens: never a 5xx, and a forged token never reads anything;
 - `RemoteHostileInputProperties` — the remote channel after a real handshake, signed in or not: request ids of any type, events for the views the host sent and for made-up ones, codes out of range, formData of any shape (values ciphered with the connection's key too), messages that are no object or no JSON. The session must still answer a valid navigation, and the host must log no error — it watches both SLF4J and the framework `Log`'s own output.
+
+### Fault injection (`fault/`)
+
+What a network and a database lose, injected where the code under test cannot tell it from the real thing:
+
+- `RemoteTransactionFaultProperties` — writes through the REST API, in remote transactions and outside them, over `FaultProxy`, an HTTP proxy that drops a request before it arrives or its response after the server carried it out, on a connection of its own or on one kept alive (where an HTTP client is tempted to send the call again). What the client was told must be what the database holds: a block that returned committed all of its writes, each once; one the server refused committed none; one that got no answer committed all or none. Once the abandoned transactions are swept, none is left open;
+- `DatabaseFaultProperties` and `RemoteDatabaseFaultProperties` — writes in-process and through the REST API with `FaultyDataSource` failing one JDBC operation (getting a connection, switching autocommit, preparing, running, committing, rolling back): the same agreement between outcome and data, a `requiresNew` block standing on its own, and no connection left borrowed, no transaction left bound to the thread or open on the server;
+- `RemoteChannelFaultProperties` — a signed-in user opens a product, adds it to the cart and buys it over the remote channel while the connection drops right after a step is sent, at once or a moment later; the client reconnects to the same session and sends the step again, with the same request id, as the browser does. Each step takes effect once (one purchase, with the quantity asked), each step's view comes, and the host logs no error.
 
 ### Call tests (`StoreCallTest`)
 
@@ -141,7 +154,7 @@ The full test (`testBuyProduct`) navigates through **5 screens** (login → home
 
 ### `TestEnvironment` and `ResetDatabaseRule`
 
-`TestEnvironment` is a JUnit `@ClassRule` with two modes: `LOCAL` exposes the jOOQ repositories; `REST` also starts an embedded Javalin with `RepositoryApiRoutes` and the `RemoteTransactions.COORDINATOR`, and exposes `Http*Repository` clients over an `OkHttpTransport`. `withSecurity()` turns authentication on, as the backend does with a JWT secret; each test then logs in with `RestSession.signIn(env, userName)`, which gives it its own transport and HTTP repositories (`UserDataPolicyRestTest`, `PurchaseDataPolicyRestTest`). `ResetDatabaseRule` resets the database before each test.
+`TestEnvironment` is a JUnit `@ClassRule` with two modes: `LOCAL` exposes the jOOQ repositories; `REST` also starts an embedded Javalin with `RepositoryApiRoutes` and the `RemoteTransactions.COORDINATOR`, and exposes `Http*Repository` clients over an `OkHttpTransport`. `withSecurity()` turns authentication on, as the backend does with a JWT secret; `withDataSource(...)` hands the repositories and the transactions a decorator of the pool in its place (the fault properties' `FaultyDataSource`); each test then logs in with `RestSession.signIn(env, userName)`, which gives it its own transport and HTTP repositories (`UserDataPolicyRestTest`, `PurchaseDataPolicyRestTest`). `ResetDatabaseRule` resets the database before each test.
 
 ### `BasePresentationTest`
 

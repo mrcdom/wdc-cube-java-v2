@@ -966,6 +966,8 @@ On the client, `StoreTransactions.BEAN` resolves to `RestTransactionService` (an
 
 A commit whose response was lost — the transport got none (`NoResponseException`), a dropped connection, a timeout — may have committed. The client asks the server (`GET /api/tx/status`): `committed` is a success, `afterCommit` tasks included; `open` is rolled back and the block fails; anything else fails. Without that, the application would believe nothing was written, and the user would buy again. An error the server answered is final.
 
+**Each call goes once.** The JVM transport (`OkHttpTransport`) does not let OkHttp send a call again on its own when the connection it reused drops before the response: the server may have carried the call out, and an insert in the block would be made twice — in a transaction that then commits. A call with no response rises as `NoResponseException`, which the block treats as any failure (it rolls back). So that a pooled connection is not reused after the server closed it for being idle, the pool keeps one idle for less time than the server does.
+
 The propagation matrix (`requiresNew`, `mandatory`, `supports`, `notSupported`, `never`) mirrors the in-process implementation — single-threaded, like the server coordinator.
 
 ### The server — `RemoteTransactionCoordinator`

@@ -1,24 +1,14 @@
 package br.com.wdc.store.test.hostile;
 
-import java.io.ByteArrayOutputStream;
-import java.io.OutputStream;
-import java.io.PrintStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import org.slf4j.LoggerFactory;
 
 import com.google.gson.JsonParser;
 
@@ -27,12 +17,10 @@ import br.com.wdc.framework.commons.util.Defer;
 import br.com.wdc.framework.cube.remote.RemoteAppSecurity;
 import br.com.wdc.framework.cube.remote.RemoteApplicationRegistry;
 import br.com.wdc.framework.cube.remote.RemoteHostModule;
+import br.com.wdc.store.test.util.HostErrorLog;
+import br.com.wdc.store.test.util.RemoteChannelListener;
 import br.com.wdc.store.test.util.TestEnvironment;
 import br.com.wdc.store.view.remote.host.StoreApplicationImpl;
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import io.javalin.Javalin;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
@@ -57,7 +45,7 @@ class RemoteHostileInputProperties {
     private static final Defer CLEAN_UP = new Defer();
     private static Javalin javalin;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
-    private static final ListAppender<ILoggingEvent> LOGS = new ListAppender<>();
+    private static final HostErrorLog ERRORS = new HostErrorLog();
 
     @BeforeContainer
     static void start() {
@@ -71,58 +59,12 @@ class RemoteHostileInputProperties {
         module.start(CLEAN_UP);
         javalin = Javalin.create(module::configure).start("127.0.0.1", 0);
 
-        // The framework's Log writes through SLF4J, or, without a factory, straight to System.err: both are watched
-        LOGS.start();
-        ((Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)).addAppender(LOGS);
-        ((Logger) LoggerFactory.getLogger("br.com.wdc")).addAppender(LOGS);
-        ORIGINAL_ERR = System.err;
-        System.setErr(new PrintStream(new OutputStream() {
-            @Override
-            public void write(int b) {
-                ORIGINAL_ERR.write(b);
-                synchronized (ERR) {
-                    ERR.write(b);
-                }
-            }
-
-            @Override
-            public void write(byte[] b, int off, int len) {
-                ORIGINAL_ERR.write(b, off, len);
-                synchronized (ERR) {
-                    ERR.write(b, off, len);
-                }
-            }
-        }, true, StandardCharsets.UTF_8));
-    }
-
-    private static PrintStream ORIGINAL_ERR;
-    private static final ByteArrayOutputStream ERR = new ByteArrayOutputStream();
-
-    /** What the host logged at ERROR since the last call, through either way. */
-    private static List<String> errorsLogged() {
-        var errors = new ArrayList<String>();
-        LOGS.list.stream()
-                .filter(e -> e.getLevel().isGreaterOrEqual(Level.ERROR))
-                .forEach(e -> errors.add(e.getLoggerName() + ": " + e.getFormattedMessage()
-                        + (e.getThrowableProxy() == null ? "" : " — " + e.getThrowableProxy().getClassName() + ": "
-                                + e.getThrowableProxy().getMessage())));
-        LOGS.list.clear();
-        String err;
-        synchronized (ERR) {
-            err = ERR.toString(StandardCharsets.UTF_8);
-            ERR.reset();
-        }
-        err.lines()
-                .filter(line -> line.startsWith("ERROR ["))
-                .forEach(errors::add);
-        return errors;
+        ERRORS.start();
     }
 
     @AfterContainer
     static void stop() {
-        System.setErr(ORIGINAL_ERR);
-        ((Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)).detachAppender(LOGS);
-        ((Logger) LoggerFactory.getLogger("br.com.wdc")).detachAppender(LOGS);
+        ERRORS.stop();
         if (javalin != null) {
             javalin.stop();
         }
@@ -133,13 +75,13 @@ class RemoteHostileInputProperties {
     @Property(tries = 150)
     void theSessionSurvives_andNothingFailsOnTheHost(@ForAll boolean signedIn,
             @ForAll("messages") List<String> messages) throws Exception {
-        errorsLogged();
+        ERRORS.take();
         var base = "http://127.0.0.1:" + javalin.port();
         var init = HTTP.send(HttpRequest.newBuilder(URI.create(base + "/api/session/init"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         var appId = JsonParser.parseString(init.body()).getAsJsonObject().get("appId").getAsString();
 
-        var listener = new Listener();
+        var listener = new RemoteChannelListener();
         var ws = HTTP.newWebSocketBuilder()
                 .buildAsync(URI.create(base.replaceFirst("^http", "ws") + "/dispatcher/" + appId), listener)
                 .join();
@@ -178,7 +120,7 @@ class RemoteHostileInputProperties {
                 throw new AssertionError("the session no longer answers"
                         + (listener.closed.isDone() ? " (closed: " + listener.closed.getNow(null) + ")" : ""));
             }
-            var errors = errorsLogged();
+            var errors = ERRORS.take();
             if (!errors.isEmpty()) {
                 throw new AssertionError("the host logged errors: " + errors);
             }
@@ -313,74 +255,5 @@ class RemoteHostileInputProperties {
         return Combinators.combine(structured(), extras)
                 .as((s, extra) -> extra.isEmpty() ? s
                         : s.equals("{}") ? "{" + extra + "}" : s.substring(0, s.length() - 1) + "," + extra + "}");
-    }
-
-    private static final class Listener implements WebSocket.Listener {
-
-        final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
-        final CompletableFuture<Integer> closed = new CompletableFuture<>();
-        /** Every view the host sent, in the order it first came. */
-        final List<String> views = new java.util.concurrent.CopyOnWriteArrayList<>();
-        private final List<CharSequence> parts = new ArrayList<>();
-
-        String next() throws InterruptedException {
-            return messages.poll(5, TimeUnit.SECONDS);
-        }
-
-        void drain() {
-            messages.clear();
-        }
-
-        String viewOf(String classId) {
-            return views.stream()
-                    .filter(v -> v.startsWith(classId + ":"))
-                    .reduce((a, b) -> b)
-                    .orElseThrow(() -> new AssertionError("no view of " + classId + " in " + views));
-        }
-
-        void awaitView(String classId) throws InterruptedException {
-            var deadline = System.currentTimeMillis() + 5_000;
-            while (views.stream().noneMatch(v -> v.startsWith(classId + ":"))) {
-                if (System.currentTimeMillis() > deadline) {
-                    throw new AssertionError("no view of " + classId + " came; views: " + views);
-                }
-                Thread.sleep(20);
-            }
-        }
-
-        private void collectViews(String text) {
-            var m = VIEW_ID.matcher(text);
-            while (m.find()) {
-                if (!views.contains(m.group(1))) {
-                    views.add(m.group(1));
-                }
-            }
-        }
-
-        private static final Pattern VIEW_ID = Pattern.compile("\"#\":\"([0-9a-f]{12}:\\d+)\"");
-
-        @Override
-        public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
-            parts.add(data);
-            if (last) {
-                var text = String.join("", parts);
-                collectViews(text);
-                messages.add(text);
-                parts.clear();
-            }
-            ws.request(1);
-            return null;
-        }
-
-        @Override
-        public CompletionStage<?> onClose(WebSocket ws, int statusCode, String reason) {
-            closed.complete(statusCode);
-            return null;
-        }
-
-        @Override
-        public void onError(WebSocket ws, Throwable error) {
-            closed.completeExceptionally(error);
-        }
     }
 }

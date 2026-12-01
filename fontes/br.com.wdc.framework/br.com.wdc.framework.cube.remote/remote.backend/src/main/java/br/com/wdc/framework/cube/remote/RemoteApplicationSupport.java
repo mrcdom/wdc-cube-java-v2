@@ -11,6 +11,7 @@ import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.commons.lang3.StringUtils;
@@ -70,8 +71,9 @@ public class RemoteApplicationSupport {
     private Duration timeSpan = DEFAULT_TIME_SPAN;
     private long expireMoment;
     private RemoteDataSecurity dataSecurity;
-    private transient @SuppressWarnings("java:S2065") WsContext wsSession;
+    private transient volatile @SuppressWarnings("java:S2065") WsContext wsSession;
     private String clientIp;
+    private final Object wsSessionLock = new Object();
 
     private RemoteBrowserPresenter browserPresenter;
     private RemoteApplication owner;
@@ -80,7 +82,12 @@ public class RemoteApplicationSupport {
     /** The view of each scope drawn for the client. */
     private final Map<Scope, RemoteViewImpl> scopeViewMap = Collections.synchronizedMap(new IdentityHashMap<>());
     private final ConcurrentLinkedQueue<String> releasedViews = new ConcurrentLinkedQueue<>();
-    private long lastRequestId = -1;
+    /**
+     * The largest request id taken. Two connections of the session can hand over the same request at once — the one a
+     * reconnection replaced, still delivering it, and the new one, to which the client sent it again — so taking an id
+     * is one atomic step: only one of them carries the request out.
+     */
+    private final AtomicLong lastRequestId = new AtomicLong(-1);
     private long lastActiveViewsSentAt;
     private String lastSentFragment;
     private boolean historyDirty;
@@ -98,6 +105,8 @@ public class RemoteApplicationSupport {
     private final AtomicBoolean dirtyQueued = new AtomicBoolean(false);
     private volatile long lastWakeupNanos;
     private volatile boolean processingSubmit;
+    /** A request's events are being carried out: what the presenters compute from the navigation may be halfway. */
+    private volatile boolean dispatching;
 
     private final RemoteClientStorage clientStorage = new RemoteClientStorage();
 
@@ -160,12 +169,33 @@ public class RemoteApplicationSupport {
     }
 
     public void setWsSession(WsContext wsSession) {
-        var attached = wsSession != null && this.wsSession != wsSession;
-        this.wsSession = wsSession;
-        this.clientIp = wsSession != null ? resolveClientIp(wsSession) : "127.0.0.1";
+        boolean attached;
+        synchronized (this.wsSessionLock) {
+            attached = wsSession != null && this.wsSession != wsSession;
+            this.wsSession = wsSession;
+            this.clientIp = wsSession != null ? resolveClientIp(wsSession) : "127.0.0.1";
+        }
         // Views dirtied while there was no socket (the browser's, as the application is born) go out now
         if (attached && !this.dirtyViewMap.isEmpty()) {
             host.getRegistry().enqueueDirty(this.getOwnerAsRemoteApp());
+        }
+    }
+
+    /**
+     * Lets go of the connection {@code wsSessionId}, if it is still the one attached. A connection that closes after a
+     * newer one took its place — the client reconnected before the old one's close came — leaves the newer one
+     * attached.
+     *
+     * @return whether it was attached, and now none is
+     */
+    public boolean detachWsSession(String wsSessionId) {
+        synchronized (this.wsSessionLock) {
+            if (this.wsSession == null || !this.wsSession.sessionId().equals(wsSessionId)) {
+                return false;
+            }
+            this.wsSession = null;
+            this.clientIp = "127.0.0.1";
+            return true;
         }
     }
     
@@ -329,15 +359,30 @@ public class RemoteApplicationSupport {
             return;
         }
 
-        if (incomingRequestId <= this.lastRequestId) {
-            LOG.debug("Discarding request: incoming={} <= last={}", incomingRequestId, this.lastRequestId);
-            return;
-        }
+        long last;
+        do {
+            last = this.lastRequestId.get();
+            if (incomingRequestId <= last) {
+                LOG.debug("Discarding request: incoming={} <= last={}", incomingRequestId, last);
+                return;
+            }
+        } while (!this.lastRequestId.compareAndSet(last, incomingRequestId));
 
         try {
             this.processingSubmit = true;
-            this.lastRequestId = incomingRequestId;
-            this.runDispatchPhase(request);
+            // The action starts once no write is under way, and from then on a write (the immediate flush, showing the
+            // action's progress) leaves the computed state alone: the navigation may be halfway
+            this.lock.lock();
+            try {
+                this.dispatching = true;
+            } finally {
+                this.lock.unlock();
+            }
+            try {
+                this.runDispatchPhase(request);
+            } finally {
+                this.dispatching = false;
+            }
             this.drainAndSend(incomingRequestId);
         } catch (Exception e) {
             var exn = new java.io.IOException("Sending response");
@@ -477,6 +522,7 @@ public class RemoteApplicationSupport {
     private void drainAndSend(Long requestId) {
         this.writeLock.lock();
         try {
+            this.commitComputedState();
             var dirtyViews = this.drainDirtyViews();
             if (requestId == null && dirtyViews.isEmpty()) {
                 return;
@@ -484,6 +530,28 @@ public class RemoteApplicationSupport {
             this.writeAndSendResponse(requestId, dirtyViews);
         } finally {
             this.writeLock.unlock();
+        }
+    }
+
+    /**
+     * The presenters' computed state (the browser's content: the root presenter's scope), before the dirty views are
+     * taken, so that what it changes goes in the same write. Not while a request's events are being carried out: a
+     * navigation halfway has no root presenter yet, and the browser would let go of every view; the request's own
+     * write, once they are done, computes it.
+     */
+    private void commitComputedState() {
+        this.lock.lock();
+        try {
+            if (this.dispatching) {
+                return;
+            }
+            var cubeApp = host.getCubeApp();
+            if (cubeApp != null) {
+                cubeApp.commitComputedState();
+            }
+            this.browserPresenter.commitComputedState();
+        } finally {
+            this.lock.unlock();
         }
     }
 
@@ -661,18 +729,6 @@ public class RemoteApplicationSupport {
             if (!dirtyViews.isEmpty()) {
                 json.name("scopes");
                 json.beginArray();
-
-                // The presenters' computed state, once, before any scope is written
-                this.lock.lock();
-                try {
-                    var cubeApp = host.getCubeApp();
-                    if (cubeApp != null) {
-                        cubeApp.commitComputedState();
-                    }
-                    this.browserPresenter.commitComputedState();
-                } finally {
-                    this.lock.unlock();
-                }
 
                 var queue = new java.util.ArrayDeque<RemoteViewImpl>(dirtyViews);
                 var written = new java.util.HashSet<String>();

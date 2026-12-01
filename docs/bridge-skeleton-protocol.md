@@ -235,13 +235,13 @@ The server keeps a map of active handlers per `appId`. Each handler holds `appId
   4. Enables automatic pings every 15 s.
   5. Registers the connection as active.
 
-- **onMessage:** ignores a message from a connection a newer one replaced. On a connection without a key, the message is the handshake (§6): it is answered, the key is derived, and if the session's application already exists it gets the new key, is reattached, and is **reinitialized for reconnection** (§15). Afterwards, it creates/retrieves the session's application (handing it the connection key on creation), reattaches the connection, extends the session's life, and processes the request (§8).
+- **onMessage:** ignores a message from a connection a newer one replaced. On a connection without a key, the message is the handshake (§6): it is answered, the key is derived, and if the session's application already exists it gets the new key, is reattached, and is **reinitialized for reconnection** (§15). Afterwards, it creates/retrieves the session's application (handing it the connection key and the connection on creation), extends the session's life, and processes the request (§8). A message does not attach its connection to an application that already exists — the handshake did: a message of a replaced connection, still being handled when the reconnection's handshake comes, would otherwise put the dead connection back in place of the live one, and the answers would go to it.
 
 - **What the client gets wrong is discarded, not failed on.** A message that is not one JSON object, or whose `event` is not a list of strings, is discarded with one warning in the log; so is an `event` item out of the `"<vsid>:<integer>"` shape, a view's formData that is not an object, an event code the view does not handle, and a form value its action cannot convert. The session goes on and its user sees no alert — nothing failed on the server. An error alert (`-1`, §10.2) is left for what does fail there.
 
-- **onClose:** disables pings. If the closing connection is **not** the active one (the typical F5 case, in which a new connection replaced the old one), the close is **ignored**, so as not to bring down the freshly reconnected session. Otherwise, it detaches the connection; if the session is **not** authenticated **or** the server is in immediate-release mode → releases the session. Removes the handler.
+- **onClose:** disables pings. If the closing connection is **not** the active one (the typical F5 case, in which a new connection replaced the old one), the close is **ignored**, so as not to bring down the freshly reconnected session. Otherwise, it removes the handler and detaches the connection from the application — only that connection: one a reconnection attached meanwhile stays; if the session is **not** authenticated **or** the server is in immediate-release mode → releases the session. A connection takes the session's handler over (onConnect) and a close removes it in one atomic step each, so a close that comes while a reconnection is taking over is either before it or after it, never between.
 
-- **onError:** a closed-channel error (abrupt disconnection) is routine and only logged; other errors produce a warning and an unexpected-error alert to the session.
+- **onError:** an error of the connection itself — its input or output failing (`IOException`: a closed channel, a broken pipe, a reset), as when the client drops in the middle of a response — is routine: logged at debug, with no alert, since nothing failed in the session. Other errors produce a warning and an unexpected-error alert to the session.
 
 ### 7.3 Client Side — State Machine
 
@@ -345,7 +345,7 @@ A JSON object. Fields (all optional). The envelope is **not sent** if it is empt
 ```
 
 Notes:
-- Before serializing the scopes, the server consolidates the derived state of all presenters once (`commitComputedState`), under a lock.
+- Before taking the dirty scopes, the server consolidates the derived state of all presenters once (`commitComputedState`), under a lock — so that what it changes goes in the same message. Not while a request's events are being carried out: a write then (the immediate flush that shows an action's progress, such as a sign-in's `loading`) may come with a navigation halfway, with no root presenter yet, and the browser would let go of every view; the request's own response computes it once the events are done.
 - A view born while another's scope is being written (the scope of a child presenter, a segment, a row, requested for the first time) goes in the **same** response: the already-written scope references it.
 - Error fields (`errorCode`, `errorMessage`) live **inside** the fields of each scope, not in the envelope.
 
@@ -523,7 +523,7 @@ The goal is that, for the user, an F5 (or a reconnection) is imperceptible: same
    - marks **all** views as dirty → the next flush resends **every scope**.
 3. **Old (superseded) connection:** the previous connection's `onClose` is ignored if it is no longer the active one, avoiding bringing down the freshly reconnected session.
 4. **If the session expired** (removed by TTL without a connection, released when the connection dropped, or held by another instance): the application is **recreated**, after the handshake, from the bootstrap `storage` and the address in it (`p.path`, or the `event -1` of a new page), reconstituting the state. If the server is full → `4003 capacity_exceeded`.
-5. **Dedup:** the per-session `lastRequestId` discards requests with an id `<=` the one already processed. In a recreated session, it restarts at `-1`.
+5. **Dedup:** the per-session `lastRequestId` discards requests with an id `<=` the one already processed. Taking an id is one atomic step: the replaced connection, still delivering a request, and the new one, to which the client sent it again, cannot both carry it out. In a recreated session, it restarts at `-1`.
 
 ### 15.4 Reconnection Backoff (Client)
 

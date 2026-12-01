@@ -256,8 +256,8 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
         if (this.scope.content.get() != content) {
             this.scope.content.set(content);
 
-            // Back to the home's own panels: reload the purchases, once the panel measured how many fit
-            if (content == null && this.purchasesPanel.pageSize.get() > 0) {
+            // Back to the home's own panels: reload the purchases
+            if (content == null) {
                 this.loadPurchases();
             }
         }
@@ -288,7 +288,14 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
         }
     }
 
+    /**
+     * The purchases page, once the panel told how many fit ({@link #changeItemSizeCapacity}); before that there is no
+     * page to load, and the panel's first measure loads it.
+     */
     private void loadPurchases() {
+        if (this.purchasesPanel.pageSize.get() <= 0) {
+            return;
+        }
         try {
             var subject = this.app.getSubject();
             if (subject != null) {

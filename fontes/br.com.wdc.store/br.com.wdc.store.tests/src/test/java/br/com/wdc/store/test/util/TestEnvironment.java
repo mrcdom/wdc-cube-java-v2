@@ -2,6 +2,9 @@ package br.com.wdc.store.test.util;
 
 import java.nio.file.Paths;
 import java.sql.SQLException;
+import java.util.function.UnaryOperator;
+
+import javax.sql.DataSource;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.junit.rules.ExternalResource;
@@ -47,6 +50,7 @@ public class TestEnvironment extends ExternalResource {
 
     private final Mode mode;
     private boolean security;
+    private UnaryOperator<DataSource> dataSourceWrapper = UnaryOperator.identity();
 
     private final Defer cleanUp = new Defer();
     private AgroalDataSource datasource;
@@ -69,6 +73,12 @@ public class TestEnvironment extends ExternalResource {
      */
     public TestEnvironment withSecurity() {
         this.security = true;
+        return this;
+    }
+
+    /** What the repositories and transactions get in place of the pool (a decorator that injects faults, say). */
+    public TestEnvironment withDataSource(UnaryOperator<DataSource> wrapper) {
+        this.dataSourceWrapper = wrapper;
         return this;
     }
 
@@ -98,6 +108,11 @@ public class TestEnvironment extends ExternalResource {
     /** HTTP transport used by the repositories in REST mode (to create a remote TransactionService in the test). */
     public OkHttpTransport transport() {
         return transport;
+    }
+
+    /** The database the environment runs on (the server's side, in REST mode). */
+    public AgroalDataSource dataSource() {
+        return datasource;
     }
 
     public void resetDatabase() {
@@ -165,7 +180,8 @@ public class TestEnvironment extends ExternalResource {
         CryptoProvider.BEAN.set(new JceCryptoProvider());
         cleanUp.push(() -> CryptoProvider.BEAN.set(null));
 
-        StoreRepositoryBootstrap.initialize(ds, cleanUp);
+        var used = dataSourceWrapper.apply(ds);
+        StoreRepositoryBootstrap.initialize(used, cleanUp);
         if (security) {
             StoreRepositoryBootstrap.initializeSecurity("test-jwt-secret-of-the-store-test-environment", cleanUp);
         }
@@ -178,7 +194,7 @@ public class TestEnvironment extends ExternalResource {
         } else {
             // Remote transaction coordinator: the test REST server is a composition root of its own
             // (it does not go through BusinessContext), so it wires the coordinator here, as the backend does.
-            RemoteTransactions.COORDINATOR.set(new RemoteTransactionCoordinatorImpl(() -> ds));
+            RemoteTransactions.COORDINATOR.set(new RemoteTransactionCoordinatorImpl(() -> used));
             cleanUp.push(() -> RemoteTransactions.COORDINATOR.set(null));
 
             javalin = Javalin.create(config -> {
