@@ -3,7 +3,10 @@ package br.com.wdc.store.view.swt.impl;
 import static br.com.wdc.store.view.swt.util.GridDataUtils.*;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.function.Supplier;
 
 import org.eclipse.swt.SWT;
@@ -25,7 +28,8 @@ public class ReceiptViewSwt extends AbstractViewSwt {
     public Runnable onOpenProducts;
 
     private final SimpleDateFormat dateFormat = I18n.dateTimeFormat();
-    private boolean notRendered = true;
+    /** What the receipt was drawn from (its fields and the success notice); {@code null} before the first drawing. */
+    private List<Object> drawnReceipt;
 
     public ReceiptViewSwt(SwtApp app) {
         super("receipt", app);
@@ -33,10 +37,36 @@ public class ReceiptViewSwt extends AbstractViewSwt {
 
     @Override
     public void doUpdate() {
-        if (this.notRendered) {
-            this.notRendered = false;
+        var shown = shownOf(this.scopeSupplier != null ? this.scopeSupplier.get() : null);
+        if (!shown.equals(this.drawnReceipt)) {
+            var redraw = this.drawnReceipt != null;
+            this.drawnReceipt = shown;
+            for (var child : this.element.getChildren()) {
+                child.dispose();
+            }
             render();
+            if (redraw) {
+                this.element.layout(true, true);
+            }
         }
+    }
+
+    private static List<Object> shownOf(ReceiptScope scope) {
+        var shown = new ArrayList<Object>();
+        if (scope != null) {
+            shown.add(scope.notifySuccess.get());
+            var receipt = scope.receipt.get();
+            if (receipt != null) {
+                shown.add(receipt.date);
+                shown.add(receipt.total);
+                if (receipt.items != null) {
+                    for (var item : receipt.items) {
+                        shown.add(Arrays.<Object>asList(item.id, item.description, item.value, item.quantity));
+                    }
+                }
+            }
+        }
+        return shown;
     }
 
     private void render() {

@@ -66,14 +66,6 @@ public class ProductsPanelViewSwt extends AbstractViewSwt {
         }
     }
 
-    @Override
-    protected void onRebuild() {
-        this.notRendered = true;
-        this.scrolled = null;
-        this.gridPanel = null;
-        this.lastProductsHash = 0;
-    }
-
     private void initialRender() {
         this.scrolled = new ScrolledComposite(this.element, SWT.V_SCROLL);
         this.scrolled.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
@@ -94,6 +86,12 @@ public class ProductsPanelViewSwt extends AbstractViewSwt {
         rl.marginRight = GRID_GAP;
         rl.marginBottom = GRID_GAP;
         this.gridPanel.setLayout(rl);
+
+        // Reflows the cards to the width
+        this.scrolled.addListener(SWT.Resize, _e -> {
+            var s = this.gridPanel.computeSize(this.scrolled.getClientArea().width, SWT.DEFAULT);
+            this.gridPanel.setSize(s);
+        });
     }
 
     private void rebuildGrid(List<ProductInfo> products) {
@@ -106,6 +104,8 @@ public class ProductsPanelViewSwt extends AbstractViewSwt {
 
         if (products != null) {
             for (var product : products) {
+                // A reloaded list reads the images again: one may have changed
+                ProductImageCache.getInstance().evict(product.id);
                 createProductCard(product);
             }
         }
@@ -115,12 +115,6 @@ public class ProductsPanelViewSwt extends AbstractViewSwt {
                 this.scrolled.getClientArea().width > 0 ? this.scrolled.getClientArea().width : SWT.DEFAULT,
                 SWT.DEFAULT);
         this.gridPanel.setSize(size);
-
-        // Listen for resize to reflow
-        this.scrolled.addListener(SWT.Resize, _e -> {
-            var s = this.gridPanel.computeSize(this.scrolled.getClientArea().width, SWT.DEFAULT);
-            this.gridPanel.setSize(s);
-        });
     }
 
     private void createProductCard(ProductInfo product) {
@@ -160,7 +154,7 @@ public class ProductsPanelViewSwt extends AbstractViewSwt {
         gc.fillGradientRectangle(1, 1, area.width - 2, CARD_IMAGE_HEIGHT, true);
 
         // Product image or fallback icon
-        var productImage = ProductImageCache.getInstance().getImage(card.getDisplay(), product.id);
+        var productImage = ProductImageCache.getInstance().getImage(card, product.id);
         if (productImage != null && !productImage.isDisposed()) {
             var imgBounds = productImage.getBounds();
             int availW = area.width - 2;

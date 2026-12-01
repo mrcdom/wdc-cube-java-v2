@@ -6,9 +6,11 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -24,11 +26,11 @@ import br.com.wdc.framework.commons.storage.InMemoryClientStorage;
 import br.com.wdc.framework.commons.storage.PreferencesClientStorage;
 import br.com.wdc.framework.cube.CubePresenter;
 import br.com.wdc.framework.cube.Scope;
+import br.com.wdc.store.domain.StoreConfig;
 import br.com.wdc.store.presentation.StoreApplication;
 import br.com.wdc.store.presentation.presenter.RootKeys;
 import br.com.wdc.store.presentation.presenter.RootScope;
 import br.com.wdc.store.presentation.presenter.open.login.LoginScope;
-import br.com.wdc.store.presentation.presenter.open.login.structs.Subject;
 import br.com.wdc.store.presentation.presenter.restricted.cart.CartScope;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeScope;
 import br.com.wdc.store.presentation.presenter.restricted.products.ProductScope;
@@ -42,12 +44,16 @@ import br.com.wdc.store.view.swt.impl.ProductsPanelViewSwt;
 import br.com.wdc.store.view.swt.impl.PurchasesPanelViewSwt;
 import br.com.wdc.store.view.swt.impl.ReceiptViewSwt;
 import br.com.wdc.store.view.swt.impl.RootViewSwt;
+import br.com.wdc.store.view.swt.util.ProductImageCache;
 
 public class StoreSwtApplication extends StoreApplication implements SwtApp {
 
 	private static final Log LOG = Log.getLogger(StoreSwtApplication.class);
 
 	private static final int FRAME_INTERVAL_MS = 16; // ~60fps
+
+	/** How long the shutdown waits for the action under way, then for the presenter lock. */
+	private static final long SHUTDOWN_WAIT_MS = 2000;
 
 	private final Display display;
 	private final Shell shell;
@@ -66,6 +72,8 @@ public class StoreSwtApplication extends StoreApplication implements SwtApp {
 	private final Map<Scope, AbstractViewSwt> views = new IdentityHashMap<>();
 	/** The scope each view draws. */
 	private final Map<AbstractViewSwt, Scope> scopes = new IdentityHashMap<>();
+	/** The views whose last drawing failed (a view's identity is its equality). */
+	private final Set<AbstractViewSwt> failingViews = ConcurrentHashMap.newKeySet();
 	private Runnable renderTimerRunnable;
 	private boolean devMode;
 	private volatile boolean historyDirty;
@@ -169,19 +177,6 @@ public class StoreSwtApplication extends StoreApplication implements SwtApp {
 		return new ConcurrentHashMap<>();
 	}
 
-	@Override
-	public void setSubject(Subject subject) {
-		super.setSubject(subject);
-		var storage = clientPersistentStore();
-		if (storage != null) {
-			if (subject != null && subject.getId() != null) {
-				storage.set("session.userId", String.valueOf(subject.getId()));
-			} else {
-				storage.remove("session.userId");
-			}
-		}
-	}
-
 	public boolean isDevMode() {
 		return this.devMode;
 	}
@@ -250,29 +245,61 @@ public class StoreSwtApplication extends StoreApplication implements SwtApp {
 
 	public void start() {
 		this.renderTimerRunnable = () -> {
-			if (!this.display.isDisposed()) {
+			if (this.display.isDisposed()) {
+				return;
+			}
+			try {
 				this.flushHistory();
 				this.flushDirtyViews();
-				this.display.timerExec(FRAME_INTERVAL_MS, this.renderTimerRunnable);
+			} catch (RuntimeException caught) {
+				LOG.error("Render frame failed", caught);
+			} finally {
+				// The next frame is asked for even after a failure: without it nothing would be drawn again
+				if (!this.display.isDisposed()) {
+					this.display.timerExec(FRAME_INTERVAL_MS, this.renderTimerRunnable);
+				}
 			}
 		};
 		this.display.timerExec(FRAME_INTERVAL_MS, this.renderTimerRunnable);
 	}
 
+	/**
+	 * On the UI thread, at shutdown: lets the action under way finish, then releases the views and the presenters under
+	 * the presenter lock. An action stuck past the wait (one waiting on the UI thread, which is here) is left behind.
+	 */
 	@Override
 	public void release() {
 		this.renderTimerRunnable = ThrowingRunnable.noop();
 		this.dirtyViewMap.clear();
-		this.presenterExecutor.shutdownNow();
-		br.com.wdc.store.view.swt.util.ProductImageCache.getInstance().dispose();
-		var rootPresenter = this.getRootPresenter();
-		if (rootPresenter != null) {
-			// The root view, and with it every view it holds
-			var rootView = this.viewIfAny(rootPresenter.scope);
-			if (rootView != null) {
-				rootView.release();
+		this.presenterExecutor.shutdown();
+		var locked = false;
+		try {
+			if (!this.presenterExecutor.awaitTermination(SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS)) {
+				LOG.warn("The presenter thread did not finish its work in time");
+				this.presenterExecutor.shutdownNow();
 			}
-			rootPresenter.release();
+			locked = this.presenterLock.tryLock(SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		if (!locked) {
+			LOG.warn("Releasing the presenters without the presenter lock: an action still holds it");
+		}
+		try {
+			ProductImageCache.getInstance().dispose();
+			var rootPresenter = this.getRootPresenter();
+			if (rootPresenter != null) {
+				// The root view, and with it every view it holds
+				var rootView = this.viewIfAny(rootPresenter.scope);
+				if (rootView != null) {
+					rootView.release();
+				}
+				rootPresenter.release();
+			}
+		} finally {
+			if (locked) {
+				this.presenterLock.unlock();
+			}
 		}
 	}
 
@@ -326,6 +353,15 @@ public class StoreSwtApplication extends StoreApplication implements SwtApp {
 	}
 
 	@Override
+	public boolean drawsLiveScope(AbstractViewSwt view) {
+		Scope scope;
+		synchronized (this.views) {
+			scope = this.scopes.get(view);
+		}
+		return LiveScopes.isLive(scope, this.presenterMap.values());
+	}
+
+	@Override
 	public void forgetView(AbstractViewSwt view) {
 		Scope scope;
 		synchronized (this.views) {
@@ -338,6 +374,7 @@ public class StoreSwtApplication extends StoreApplication implements SwtApp {
 			scope.clearUpdater(view.updater);
 		}
 		this.dirtyViewMap.remove(view.instanceId(), view);
+		this.failingViews.remove(view);
 	}
 
 	/** The views drawing a scope now. */
@@ -367,34 +404,36 @@ public class StoreSwtApplication extends StoreApplication implements SwtApp {
 		if (!this.historyDirty) {
 			return;
 		}
-		if (!this.presenterLock.tryLock()) {
-			return;
-		}
-
-var storage = clientPersistentStore();
+		var storage = clientPersistentStore();
 		if (storage == null) {
 			return;
 		}
-
-		var unlock = (ThrowingRunnable) this.presenterLock::unlock;
+		if (!this.presenterLock.tryLock()) {
+			return;
+		}
+		String intentStr;
 		try {
+			// Cleared under the lock, before publishing: a change an action makes later marks it again
+			this.historyDirty = false;
 			var intent = this.newIntent();
 			for (var presenter : this.presenterMap.values()) {
 				presenter.publishParameters(intent);
 			}
-			unlock.run();
-			unlock = ThrowingRunnable.noop();
-
-			this.historyDirty = false;
-			var intentStr = intent.toString();
-			if (!intentStr.equals(this.lastIntent)) {
-				this.lastIntent = intentStr;
-				storage.set("session.intent", intentStr);
-			}
-		} catch (Exception e) {
-			LOG.error("Failed to persist intent: " + e.getMessage());
+			intentStr = intent.toString();
+		} catch (RuntimeException e) {
+			LOG.error("Failed to publish the intent", e);
+			return;
 		} finally {
-			unlock.run();
+			this.presenterLock.unlock();
+		}
+
+		if (!intentStr.equals(this.lastIntent)) {
+			this.lastIntent = intentStr;
+			try {
+				storage.set("session.intent", intentStr);
+			} catch (RuntimeException e) {
+				LOG.error("Failed to persist intent: " + e.getMessage());
+			}
 		}
 	}
 
@@ -418,7 +457,8 @@ var storage = clientPersistentStore();
 	}
 
 	private final InMemoryClientStorage sessionStore = new InMemoryClientStorage();
-	private final PreferencesClientStorage persistentStore = new PreferencesClientStorage(StoreSwtApplication.class);
+	private final ClientStorage persistentStore = new WorkdirClientStorage(
+			new PreferencesClientStorage(StoreSwtApplication.class), StoreConfig.getWorkDir());
 
 	public ClientStorage clientSessionStore() {
 		return sessionStore;
@@ -436,18 +476,6 @@ var storage = clientPersistentStore();
 		if (this.dirtyViewMap.putIfAbsent(view.instanceId(), view) == null) {
 			view.dirtyTimestamp = System.nanoTime();
 		}
-	}
-
-	public void rebuildAllViews() {
-		LOG.info("Rebuilding all SWT views...");
-		this.dirtyViewMap.clear();
-		for (var view : this.liveViews()) {
-			view.rebuild();
-		}
-		if (this.rootPane != null && !this.rootPane.isDisposed()) {
-			this.rootPane.layout(true, true);
-		}
-		LOG.info("All SWT views rebuilt.");
 	}
 
 	private void flushDirtyViews() {
@@ -468,11 +496,36 @@ var storage = clientPersistentStore();
 				var view = iterator.next();
 				if (view.dirtyTimestamp <= threshold) {
 					iterator.remove();
-					view.performUpdate();
+					this.drawView(view);
 				}
 			}
 		} finally {
 			this.presenterLock.unlock();
+		}
+	}
+
+	/**
+	 * Draws one view; a failure is logged and alerted, and the other views still draw. A view that fails again is
+	 * alerted only the first time: the alert redraws the root, which would otherwise alert again on every frame.
+	 */
+	private void drawView(AbstractViewSwt view) {
+		try {
+			view.performUpdate();
+			this.failingViews.remove(view);
+		} catch (RuntimeException caught) {
+			if (this.failingViews.add(view)) {
+				this.alertUnexpectedError(LOG, "Drawing " + view.instanceId(), caught);
+			} else {
+				LOG.error("Drawing " + view.instanceId() + " failed again", caught);
+			}
+		}
+	}
+
+	/** Alerts a failure the UI thread caught outside a drawing (a listener), through the presenter thread. */
+	public void alertFromUiThread(String context, Throwable caught) {
+		LOG.error(context, caught);
+		if (!this.presenterExecutor.isShutdown()) {
+			this.runPresenterAction(() -> this.alertUnexpectedError(LOG, context, caught));
 		}
 	}
 }

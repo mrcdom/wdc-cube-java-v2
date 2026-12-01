@@ -50,7 +50,8 @@ public abstract class AbstractViewSwt {
     /** The views asked for during the drawing under way; {@code null} outside one. */
     private Set<AbstractViewSwt> drawn;
 
-    private boolean released;
+    /** Read by the action thread too ({@link #safeAction}). */
+    private volatile boolean released;
 
     /** @param name the view's kind (e.g. {@code "cart-item"}); the instance id adds a number unique to this view */
     protected AbstractViewSwt(String name, SwtApp app) {
@@ -143,16 +144,18 @@ public abstract class AbstractViewSwt {
             return;
         }
         this.drawn = new HashSet<>();
+        Set<AbstractViewSwt> kept;
         try {
             doUpdate();
         } finally {
-            var kept = this.drawn;
+            kept = this.drawn;
             this.drawn = null;
-            for (var child : new ArrayList<>(this.children)) {
-                if (!kept.contains(child)) {
-                    this.children.remove(child);
-                    child.dropHolder(this);
-                }
+        }
+        // Reached only by a drawing that finished: one that failed halfway did not ask for every view it holds
+        for (var child : new ArrayList<>(this.children)) {
+            if (!kept.contains(child)) {
+                this.children.remove(child);
+                child.dropHolder(this);
             }
         }
         if (this.needsInitialLayout) {
@@ -177,21 +180,17 @@ public abstract class AbstractViewSwt {
         }
     }
 
-    public void rebuild() {
-        for (var child : this.element.getChildren()) {
-            child.dispose();
-        }
-        this.needsInitialLayout = true;
-        this.onRebuild();
-        this.update();
-    }
-
-    protected void onRebuild() {
-        // Subclasses override to reset notRendered and cached state
-    }
-
+    /**
+     * Runs an action of this view on the application's action thread. An action that waits there behind another (the
+     * second click of a double click) is dropped if, by its turn, this view no longer draws a live scope: the first
+     * one may have left the screen, and the presenter it would reach has been released.
+     */
     protected void safeAction(String context, Runnable action) {
         this.app.runAction(() -> {
+            if (this.released || !this.app.drawsLiveScope(this)) {
+                LOG.debug("Action '{}' dropped: its view {} left the screen", context, this.instanceId);
+                return;
+            }
             try {
                 action.run();
             } catch (Exception caught) {

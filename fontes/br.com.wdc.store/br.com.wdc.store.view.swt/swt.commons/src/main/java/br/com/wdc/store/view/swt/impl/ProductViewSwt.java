@@ -2,6 +2,8 @@ package br.com.wdc.store.view.swt.impl;
 
 import static br.com.wdc.store.view.swt.util.GridDataUtils.*;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -30,7 +32,8 @@ public class ProductViewSwt extends AbstractViewSwt {
     public Runnable onOpenProducts;
     public IntConsumer onAddToCart;
 
-    private boolean notRendered = true;
+    /** What the page was drawn from (the product's fields); {@code null} before the first drawing. */
+    private List<Object> drawnProduct;
     private int quantity = 1;
     private Label qtyLabel;
     private ErrorBanner errorBanner;
@@ -41,9 +44,24 @@ public class ProductViewSwt extends AbstractViewSwt {
 
     @Override
     public void doUpdate() {
-        if (this.notRendered) {
-            this.notRendered = false;
+        var current = this.scopeSupplier != null ? this.scopeSupplier.get() : null;
+        var product = current != null ? current.product.get() : null;
+        var shown = product != null
+                ? Arrays.<Object>asList(product.id, product.name, product.description, product.price)
+                : List.<Object>of();
+        if (!shown.equals(this.drawnProduct)) {
+            // Another product (or the same one changed): the page is drawn again, from a quantity of one
+            var redraw = this.drawnProduct != null;
+            this.drawnProduct = shown;
+            for (var child : this.element.getChildren()) {
+                child.dispose();
+            }
+            this.quantity = 1;
+            this.errorBanner = null;
             render();
+            if (redraw) {
+                this.element.layout(true, true);
+            }
         }
         // Update error visibility
         if (errorBanner != null && !errorBanner.isDisposed()) {
@@ -272,7 +290,7 @@ public class ProductViewSwt extends AbstractViewSwt {
         gc.setBackground(Theme.BG_IMAGE_PLACEHOLDER);
         gc.fillRoundRectangle(0, 0, w, h, 12, 12);
 
-        var productImage = ProductImageCache.getInstance().getImage(imageBox.getDisplay(), productId);
+        var productImage = ProductImageCache.getInstance().getImage(imageBox, productId);
         if (productImage != null && !productImage.isDisposed()) {
             var imgBounds = productImage.getBounds();
             double scale = Math.min((double) w / imgBounds.width, (double) h / imgBounds.height) * 0.85;

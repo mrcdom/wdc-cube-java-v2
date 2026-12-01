@@ -46,7 +46,7 @@ graph TD
     subgraph Commons["swt.commons"]
         base["AbstractViewSwt.java<br/><small>Base view class (performUpdate/rebuild)</small>"]
         swtApp["SwtApp.java<br/><small>SWT application contract</small>"]
-        sched["ScheduledExecutorSwtAdapter.java<br/><small>Bridge ConcurrentExecutor → SWT Display</small>"]
+        sched["ScheduledExecutorSwtAdapter.java<br/><small>Timed tasks run as presenter actions</small>"]
         theme["theme/<br/><small>Theme.java · Surface.java</small>"]
         components["components/<br/><small>PrimaryButton · ActionButton · IconButton<br/>CardHeader · AccentLine · Separator<br/>ShadowCard · ScrolledPage · ErrorBanner</small>"]
         util["util/<br/><small>SwtDom · GridDataUtils · RowDataUtils<br/>FormDataUtils · SlotComposite · StackComposite<br/>ProductImageCache</small>"]
