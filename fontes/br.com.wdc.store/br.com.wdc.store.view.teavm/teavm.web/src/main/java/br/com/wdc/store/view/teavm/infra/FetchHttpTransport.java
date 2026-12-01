@@ -151,24 +151,43 @@ public class FetchHttpTransport implements HttpTransport {
 	}
 
 	/**
-	 * The tab's id from sessionStorage, or a new random UUID (v4) stored there. crypto.getRandomValues works outside a
-	 * secure context, unlike crypto.randomUUID (plain HTTP away from localhost); Math.random only without crypto at all.
-	 * Without sessionStorage (blocked), the id lasts as long as the page.
+	 * The tab's id from sessionStorage, or a new one ({@link #newUuid}) stored there. Without sessionStorage (blocked),
+	 * the id lasts as long as the page.
+	 */
+	@JSBody(params = {}, script = "try { return sessionStorage.getItem('wdc.clientId') || null; } catch (e) { return null; }")
+	private static native String storedTabClientId();
+
+	@JSBody(params = { "id" }, script = "try { sessionStorage.setItem('wdc.clientId', id); } catch (e) {}")
+	private static native void storeTabClientId(String id);
+
+	private static String tabClientId() {
+		var stored = storedTabClientId();
+		if (stored != null) {
+			return stored;
+		}
+		var id = newUuid();
+		storeTabClientId(id);
+		return id;
+	}
+
+	@Override
+	public String newId() {
+		return newUuid();
+	}
+
+	/**
+	 * A random UUID (v4). crypto.getRandomValues works outside a secure context, unlike crypto.randomUUID (plain HTTP
+	 * away from localhost); Math.random only without crypto at all.
 	 */
 	@JSBody(params = {}, script = ""
-			+ "var key = 'wdc.clientId', id = null;"
-			+ "try { id = sessionStorage.getItem(key); } catch (e) {}"
-			+ "if (id) { return id; }"
 			+ "var b = new Uint8Array(16);"
 			+ "if (self.crypto && self.crypto.getRandomValues) { self.crypto.getRandomValues(b); }"
 			+ "else { for (var i = 0; i < 16; i++) { b[i] = Math.random() * 256 | 0; } }"
 			+ "b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;"
 			+ "var h = []; for (var j = 0; j < 16; j++) { h.push((b[j] + 0x100).toString(16).substring(1)); }"
-			+ "id = h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') + '-'"
-			+ "    + h.slice(8, 10).join('') + '-' + h.slice(10, 16).join('');"
-			+ "try { sessionStorage.setItem(key, id); } catch (e) {}"
-			+ "return id;")
-	private static native String tabClientId();
+			+ "return h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') + '-'"
+			+ "    + h.slice(8, 10).join('') + '-' + h.slice(10, 16).join('');")
+	private static native String newUuid();
 
 	private String getTxId() {
 		var supplier = txIdSupplier.get();
@@ -212,6 +231,9 @@ public class FetchHttpTransport implements HttpTransport {
 		xhr.open(method, url);
 		xhr.setRequestHeader("Content-Type", contentType);
 		xhr.setRequestHeader("X-Client-Id", clientId());
+		// The call's own id: the browser may send it again by itself (a reused connection that dropped), and the
+		// server carries a write out once per id
+		xhr.setRequestHeader("X-Request-Id", newUuid());
 		if (token != null) {
 			xhr.setRequestHeader("Authorization", "Bearer " + token);
 		}

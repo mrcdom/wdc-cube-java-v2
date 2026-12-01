@@ -2,6 +2,8 @@ package br.com.wdc.store.persistence.rest;
 
 import java.util.Map;
 
+import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
+import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.security.SecurityContext;
 import br.com.wdc.framework.persistence.transaction.RemoteTransactionCoordinator;
@@ -13,7 +15,7 @@ import io.javalin.http.Context;
  * Endpoints of the <b>client-driven remote transaction</b>: {@code begin}/{@code commit}/{@code rollback}.
  *
  * <p>
- * The client opens a transaction ({@code begin} → {@code txId}), sends the {@code txId} in the {@value #TX_HEADER} header
+ * The client opens a transaction under an id of its own ({@code begin} with {@code txId}), sends the {@code txId} in the {@value #TX_HEADER} header
  * on subsequent calls, reads and writes (which join the same physical transaction on the server) and finishes with
  * {@code commit} or {@code rollback}.
  * </p>
@@ -47,10 +49,32 @@ public final class TxApiController {
         config.routes.get(prefix + "/api/tx/status", TxApiController::status);
     }
 
+    /**
+     * Opens the transaction under the id the client chose ({@code {"txId": "<uuid>"}}): a begin whose answer is lost
+     * leaves no transaction the client cannot name and roll back.
+     */
     private static void begin(Context ctx) {
         SecurityEnforcer.requireAuthenticated();
-        var txId = coordinator().begin(currentOwnerKey(ctx));
+        var txId = coordinator().begin(txIdOfBody(ctx.body()), currentOwnerKey(ctx));
         ctx.json(Map.of("txId", txId));
+    }
+
+    private static String txIdOfBody(String body) {
+        var reader = new JsonStreamReader(body == null || body.isBlank() ? "{}" : body);
+        String txId = null;
+        reader.beginObject();
+        while (reader.hasNext()) {
+            if ("txId".equals(reader.nextName())) {
+                txId = InputCoerceUtils.asString(reader);
+            } else {
+                reader.skipValue();
+            }
+        }
+        reader.endObject();
+        if (txId == null) {
+            throw new InvalidRequestException("Missing txId: the client names the transaction it begins");
+        }
+        return txId;
     }
 
     private static void commit(Context ctx) {

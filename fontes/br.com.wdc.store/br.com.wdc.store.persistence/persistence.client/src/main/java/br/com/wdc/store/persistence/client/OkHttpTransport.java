@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
+import okhttp3.ConnectionPool;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -23,11 +24,21 @@ import okhttp3.RequestBody;
  * {@linkplain #setSessionRenewer renewer} and is repeated once, with the new token; when the session cannot be renewed,
  * the refusal rises. A call that sent no token is not renewed.
  * </p>
+ *
+ * <p>
+ * <b>A call goes once.</b> OkHttp would send a call again, on its own, when the connection it reused drops before the
+ * response — but the server may have carried the call out, and a write would then be made twice (a row inserted twice,
+ * in a transaction that commits). A call that got no response rises as {@link NoResponseException}, whose caller knows
+ * it may have been carried out. So that a connection is not reused after the server closed it for being idle (the
+ * case that retry was for), the pool keeps one idle for less time than the server does.
+ * </p>
  */
 public class OkHttpTransport implements HttpTransport {
 
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
     private static final MediaType BINARY_MEDIA_TYPE = MediaType.parse("application/octet-stream");
+    /** How long an idle connection is kept: under the server's idle timeout (Jetty's 30 seconds). */
+    private static final long IDLE_CONNECTION_SECONDS = 20;
 
     private final String baseUrl;
     private final OkHttpClient client;
@@ -43,6 +54,8 @@ public class OkHttpTransport implements HttpTransport {
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+                .connectionPool(new ConnectionPool(5, IDLE_CONNECTION_SECONDS, TimeUnit.SECONDS))
                 .build();
     }
 
@@ -148,7 +161,9 @@ public class OkHttpTransport implements HttpTransport {
         var builder = new Request.Builder()
                 .url(baseUrl + path)
                 .method(method, body)
-                .header("X-Client-Id", clientId);
+                .header("X-Client-Id", clientId)
+                // the call's own id: a write the server carries out once per id, however many times it arrives
+                .header("X-Request-Id", newId());
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);
         }

@@ -77,4 +77,13 @@ public interface HttpTransport {
 	 */
 	boolean putBytes(String path, byte[] data);
 
+	/**
+	 * A new random id (a UUID), unguessable and unique across clients: what a client names a call or a remote
+	 * transaction by. A transport where {@link java.util.UUID#randomUUID()} is not what the platform offers gives its
+	 * own.
+	 */
+	default String newId() {
+		return java.util.UUID.randomUUID().toString();
+	}
+
 }

@@ -100,12 +100,15 @@ public final class TransactionScope implements AutoCloseable {
         } catch (jakarta.transaction.NotSupportedException e) {
             throw new SystemException("Could not start the JTA transaction: " + e.getMessage());
         }
-        Connection connection;
+        Connection connection = null;
         Transaction jtaTx;
         try {
             connection = dataSource.getConnection(); // JTA-aware DataSource enlists the connection in the tm
             jtaTx = tm.getTransaction();
         } catch (SQLException | SystemException e) {
+            if (connection != null) {
+                silentClose(connection);
+            }
             try {
                 tm.rollback();
             } catch (SystemException suppressed) {
@@ -121,8 +124,15 @@ public final class TransactionScope implements AutoCloseable {
 
     private static TransactionScope beginJdbc(DataSource dataSource) throws SQLException {
         var connection = dataSource.getConnection();
-        var oldAutoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
+        boolean oldAutoCommit;
+        try {
+            oldAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+        } catch (SQLException e) {
+            // no transaction opened: the connection goes back to the pool, or it would be lost to it
+            silentClose(connection);
+            throw e;
+        }
         var ctx = new TransactionScope(connection, null, oldAutoCommit);
         CURRENT.set(ctx);
         return ctx;

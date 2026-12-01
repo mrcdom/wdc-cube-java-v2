@@ -1,6 +1,6 @@
 package br.com.wdc.framework.cube.remote.javalin;
 
-import java.nio.channels.ClosedChannelException;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -89,7 +89,14 @@ public final class DispatcherController {
     private void handleConnect(WsConnectContext ctx) {
         try {
             String sessionId = ctx.pathParam("id");
-            Handler handler = activeHandlers.computeIfAbsent(sessionId, id -> new Handler(id, security, registry));
+            // The connection takes the session's handler over in the same step that finds it: a close of the previous
+            // connection, coming at the same time, then sees it superseded and leaves the handler in place
+            Handler handler = activeHandlers.compute(sessionId, (id, current) -> {
+                var taken = current != null ? current : new Handler(id, security, registry);
+                taken.activeWsSessionId = ctx.sessionId();
+                taken.wsSession = ctx;
+                return taken;
+            });
             handler.onConnectOpen(ctx);
             LOG.debug("WebSocket dispatcher connected for session: {}", RemoteAppSecurity.logName(sessionId));
         } catch (Exception e) {
@@ -147,9 +154,13 @@ public final class DispatcherController {
         private final RemoteApplicationRegistry<? extends RemoteApplication> registry;
 
         /** The key the current connection agreed on; {@code null} until its handshake. */
-        private byte[] channelKey;
-        private WsContext wsSession;
-        private String activeWsSessionId;
+        private volatile byte[] channelKey;
+        /**
+         * The connection the session is on, and its id: both set when a connection takes the handler over
+         * ({@code handleConnect}), cleared when that connection closes.
+         */
+        private volatile WsContext wsSession;
+        private volatile String activeWsSessionId;
 
         Handler(String appId, RemoteAppSecurity security,
                 RemoteApplicationRegistry<? extends RemoteApplication> registry) {
@@ -177,8 +188,6 @@ public final class DispatcherController {
                 this.channelKey = null;
 
                 ctx.enableAutomaticPings(15, TimeUnit.SECONDS);
-                this.activeWsSessionId = ctx.sessionId();
-                this.wsSession = ctx;
 
                 LOG.debug("WebSocket connection established for session: {} (wsId: {})", RemoteAppSecurity.logName(appId),
                         this.activeWsSessionId);
@@ -238,17 +247,28 @@ public final class DispatcherController {
                 ctx.disableAutomaticPings();
 
                 String closingWsId = ctx.sessionId();
-                if (this.activeWsSessionId != null && !this.activeWsSessionId.equals(closingWsId)) {
-                    LOG.debug("Ignoring close for superseded WebSocket session: {} (active: {})", closingWsId, this.activeWsSessionId);
+                // Leaves the handlers only while this is still the session's connection, in one step with the check: a
+                // reconnection taking the handler over at the same time is either before it (and the close is
+                // ignored) or after it (and gets a handler of its own)
+                var closedActive = new boolean[1];
+                handlers.computeIfPresent(appId, (id, current) -> {
+                    if (current != this || !closingWsId.equals(this.activeWsSessionId)) {
+                        return current;
+                    }
+                    closedActive[0] = true;
+                    this.activeWsSessionId = null;
+                    this.wsSession = null;
+                    return null;
+                });
+                if (!closedActive[0]) {
+                    LOG.debug("Ignoring close for superseded WebSocket session: {} (active: {})", closingWsId,
+                            this.activeWsSessionId);
                     return;
                 }
 
-                this.activeWsSessionId = null;
-                this.wsSession = null;
-
                 RemoteApplication app = registry.get(appId);
-                if (app != null) {
-                    app.setWsSession(null);
+                // the application lets go of this connection only: one a reconnection attached meanwhile stays
+                if (app != null && app.detachWsSession(closingWsId)) {
                     if (!app.isAuthenticated() || registry.isImmediateRelease()) {
                         LOG.debug("Releasing session on disconnect: {} (authenticated={}, immediateRelease={})",
                                 RemoteAppSecurity.logName(appId), app.isAuthenticated(), registry.isImmediateRelease());
@@ -257,11 +277,22 @@ public final class DispatcherController {
                 }
                 LOG.debug("WebSocket connection closed for session: {}", RemoteAppSecurity.logName(appId));
 
-                handlers.remove(appId);
-
             } catch (Exception e) {
                 LOG.warn("Error during WebSocket close", e);
             }
+        }
+
+        /**
+         * Whether the error is the connection's: the socket's input or output failing ({@code IOException} —
+         * a closed channel, a broken pipe, a reset), alone or as the cause of another.
+         */
+        static boolean isDisconnection(Throwable error) {
+            for (var e = error; e != null; e = e.getCause() == e ? null : e.getCause()) {
+                if (e instanceof IOException) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void onError(WsErrorContext ctx) {
@@ -269,10 +300,11 @@ public final class DispatcherController {
                 ctx.disableAutomaticPings();
                 Throwable error = ctx.error();
 
-                // ClosedChannelException is routine — the client disconnected abruptly.
-                // Log at DEBUG to avoid polluting the log with expected network events.
-                if (error instanceof ClosedChannelException) {
-                    LOG.debug("WebSocket closed abruptly for session {}", RemoteAppSecurity.logName(appId));
+                // The connection failed under a write or a read (the client went away, the network dropped it): routine,
+                // and nothing failed in the session — its user, once reconnected, gets no alert
+                if (isDisconnection(error)) {
+                    LOG.debug("WebSocket closed abruptly for session {}: {}", RemoteAppSecurity.logName(appId),
+                            error.getMessage());
                     return;
                 }
 
@@ -370,9 +402,11 @@ public final class DispatcherController {
                 request.put(RemoteDataSecurity.CHANNEL_KEY, this.channelKey);
                 app = registry.getOrCreate(appId, request);
                 app.getDataSecurity().useKey(this.channelKey);
+                app.setWsSession(this.wsSession);
             }
-
-            app.setWsSession(wsSession);
+            // An application that already exists got its connection in the handshake (#handshake). A message is not
+            // what attaches it: one of a connection a reconnection replaced, still being handled, would put the dead
+            // connection back in place of the live one, and the answers would go to it.
             app.extendLife();
 
             return app;
@@ -380,7 +414,6 @@ public final class DispatcherController {
 
         private void processRequest(RemoteApplication app, Map<String, Object> request) {
             try {
-                app.setWsSession(wsSession);
                 app.sendResponse(request);
             } catch (Exception processingError) {
                 LOG.error("Error processing WebSocket message", processingError);

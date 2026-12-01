@@ -154,12 +154,17 @@ public final class RepositoryApiRoutes {
      * With {@value TxApiController#TX_HEADER}, it runs in that remote transaction instead, without finishing it: the
      * boundary belongs to the client.
      * </p>
+     *
+     * <p>
+     * A write runs once per {@value IdempotentWrites#HEADER}: the same request again gets the first one's answer
+     * ({@link IdempotentWrites}).
+     * </p>
      */
     static Handler transactional(Handler delegate) {
-        return ctx -> {
-            var txId = txIdOf(ctx);
+        return ctx -> IdempotentWrites.INSTANCE.run(ctx, TxApiController.currentOwnerKey(ctx), once -> {
+            var txId = txIdOf(once);
             if (txId != null) {
-                inRemoteTransaction(ctx, txId, delegate);
+                inRemoteTransaction(once, txId, delegate);
                 return;
             }
 
@@ -168,7 +173,7 @@ public final class RepositoryApiRoutes {
             // breaking the block's atomicity). Server-side defense of the client's propagation.
             var coordinator = RemoteTransactions.COORDINATOR.get();
             if (coordinator != null) {
-                var owner = TxApiController.currentOwnerKey(ctx);
+                var owner = TxApiController.currentOwnerKey(once);
                 if (owner != null && coordinator.hasOpenTransactionForOwner(owner)) {
                     throw new TransactionConflictException("Write without " + TxApiController.TX_HEADER
                             + " while the requester has an open remote transaction — aborted to preserve atomicity");
@@ -176,8 +181,8 @@ public final class RepositoryApiRoutes {
             }
 
             // No txId: per-request transaction (isolated atomic write).
-            runRequired(ctx, delegate);
-        };
+            runRequired(once, delegate);
+        });
     }
 
     private static String txIdOf(Context ctx) {

@@ -53,7 +53,7 @@ public class RemoteTransactionOwnerRestTest {
 
     private static String begin(RestSession tab) {
         var body = tab.transport()
-                .postJson("/api/tx/begin", "{}");
+                .postJson("/api/tx/begin", "{\"txId\":\"" + java.util.UUID.randomUUID() + "\"}");
         return JsonParser.parseString(body)
                 .getAsJsonObject()
                 .get("txId")

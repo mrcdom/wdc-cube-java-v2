@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.File;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import org.junit.AfterClass;
@@ -88,7 +89,7 @@ public class RemoteTransactionCoordinatorJtaTest {
 
     @Test
     public void commitAcrossThreads_persistsAllWrites() throws Exception {
-        var txId = onThread(() -> coordinator.begin(null));
+        var txId = onThread(() -> coordinator.begin(UUID.randomUUID().toString(), null));
 
         // request 1 (thread B): first write
         onThread(() -> {
@@ -124,7 +125,7 @@ public class RemoteTransactionCoordinatorJtaTest {
 
     @Test
     public void rollbackAcrossThreads_discardsAllWrites() throws Exception {
-        var txId = onThread(() -> coordinator.begin(null));
+        var txId = onThread(() -> coordinator.begin(UUID.randomUUID().toString(), null));
 
         onThread(() -> {
             coordinator.resume(txId, null);
@@ -148,7 +149,7 @@ public class RemoteTransactionCoordinatorJtaTest {
 
     @Test
     public void ownerMismatch_isRejected() throws Exception {
-        var txId = onThread(() -> coordinator.begin("user-1"));
+        var txId = onThread(() -> coordinator.begin(UUID.randomUUID().toString(), "user-1"));
         try {
             // another user tries to finish someone else's transaction
             coordinator.commit(txId, "user-2");
@@ -164,7 +165,7 @@ public class RemoteTransactionCoordinatorJtaTest {
     public void hasOpenTransactionForOwner_tracksOpenTransactions() throws Exception {
         assertFalse("no open transaction for the owner", coordinator.hasOpenTransactionForOwner("owner-A"));
 
-        var txId = onThread(() -> coordinator.begin("owner-A"));
+        var txId = onThread(() -> coordinator.begin(UUID.randomUUID().toString(), "owner-A"));
         try {
             assertTrue("owner with an open transaction", coordinator.hasOpenTransactionForOwner("owner-A"));
             assertFalse("another owner does not match", coordinator.hasOpenTransactionForOwner("owner-B"));
@@ -186,10 +187,10 @@ public class RemoteTransactionCoordinatorJtaTest {
         var limited = new RemoteTransactionCoordinatorImpl(() -> dataSource,
                 RemoteTransactionOptions.defaults()
                         .withMaxOpen(2));
-        var t1 = onThread(() -> limited.begin("o"));
-        var t2 = onThread(() -> limited.begin("o"));
+        var t1 = onThread(() -> limited.begin(UUID.randomUUID().toString(), "o"));
+        var t2 = onThread(() -> limited.begin(UUID.randomUUID().toString(), "o"));
         try {
-            onThread(() -> limited.begin("o"));
+            onThread(() -> limited.begin(UUID.randomUUID().toString(), "o"));
             fail("the 3rd transaction should exceed the global cap");
         } catch (RuntimeException e) {
             assertTrue("expected TransactionLimitExceededException, got: " + e.getCause(),
@@ -206,10 +207,10 @@ public class RemoteTransactionCoordinatorJtaTest {
         var limited = new RemoteTransactionCoordinatorImpl(() -> dataSource,
                 RemoteTransactionOptions.defaults()
                         .withMaxOpenPerOwner(2));
-        var a = onThread(() -> limited.begin("owner-X"));
-        var b = onThread(() -> limited.begin("owner-X"));
+        var a = onThread(() -> limited.begin(UUID.randomUUID().toString(), "owner-X"));
+        var b = onThread(() -> limited.begin(UUID.randomUUID().toString(), "owner-X"));
         try {
-            onThread(() -> limited.begin("owner-X"));
+            onThread(() -> limited.begin(UUID.randomUUID().toString(), "owner-X"));
             fail("the 3rd tx of the same owner should exceed the per-owner cap");
         } catch (RuntimeException e) {
             assertTrue("expected TransactionLimitExceededException, got: " + e.getCause(),
@@ -219,7 +220,7 @@ public class RemoteTransactionCoordinatorJtaTest {
             onThread(() -> { limited.rollback(b, "owner-X"); return null; });
         }
         // another owner is not affected by owner-X's cap
-        var c = onThread(() -> limited.begin("owner-Y"));
+        var c = onThread(() -> limited.begin(UUID.randomUUID().toString(), "owner-Y"));
         onThread(() -> { limited.rollback(c, "owner-Y"); return null; });
     }
 
@@ -229,13 +230,13 @@ public class RemoteTransactionCoordinatorJtaTest {
         var shortLife = new RemoteTransactionCoordinatorImpl(() -> dataSource,
                 RemoteTransactionOptions.defaults()
                         .withMaxLifetimeMs(50L));
-        var txId = onThread(() -> shortLife.begin("o"));
+        var txId = onThread(() -> shortLife.begin(UUID.randomUUID().toString(), "o"));
         assertTrue("a freshly opened tx should exist", shortLife.exists(txId));
 
         Thread.sleep(120); // exceeds the absolute lifetime, but not the idle timeout
 
         // the reaper runs in the lazy sweep of begin
-        var other = onThread(() -> shortLife.begin("o2"));
+        var other = onThread(() -> shortLife.begin(UUID.randomUUID().toString(), "o2"));
         assertFalse("a tx past its absolute lifetime should have been rolled back", shortLife.exists(txId));
 
         onThread(() -> { shortLife.rollback(other, "o2"); return null; });
@@ -243,7 +244,7 @@ public class RemoteTransactionCoordinatorJtaTest {
 
     @Test
     public void commitIsIdempotent_andStatusReflectsOutcome() throws Exception {
-        var txId = onThread(() -> coordinator.begin("o"));
+        var txId = onThread(() -> coordinator.begin(UUID.randomUUID().toString(), "o"));
         assertEquals("open", coordinator.status(txId, "o"));
 
         onThread(() -> { coordinator.commit(txId, "o"); return null; });
@@ -256,7 +257,7 @@ public class RemoteTransactionCoordinatorJtaTest {
 
     @Test
     public void commitAfterRollback_conflicts() throws Exception {
-        var txId = onThread(() -> coordinator.begin("o"));
+        var txId = onThread(() -> coordinator.begin(UUID.randomUUID().toString(), "o"));
         onThread(() -> { coordinator.rollback(txId, "o"); return null; });
         try {
             onThread(() -> { coordinator.commit(txId, "o"); return null; });
@@ -279,8 +280,8 @@ public class RemoteTransactionCoordinatorJtaTest {
         assertEquals(0, c.stats().openNow());
         assertEquals(0L, c.stats().begun());
 
-        var tx1 = onThread(() -> c.begin("o"));
-        var tx2 = onThread(() -> c.begin("o"));
+        var tx1 = onThread(() -> c.begin(UUID.randomUUID().toString(), "o"));
+        var tx2 = onThread(() -> c.begin(UUID.randomUUID().toString(), "o"));
         var open = c.stats();
         assertEquals("2 open transactions", 2, open.openNow());
         assertEquals("1 owner with an open tx", 1, open.ownersWithOpen());

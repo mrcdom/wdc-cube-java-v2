@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -65,7 +66,7 @@ public class RemoteTransactionCoordinatorTest {
 
     @Test
     public void aSecondRequestAtOnce_isAConflict() {
-        var txId = coordinator.begin("o");
+        var txId = coordinator.begin(UUID.randomUUID().toString(), "o");
         coordinator.resume(txId, "o");
         try {
             var error = onThread(() -> coordinator.resume(txId, "o"));
@@ -78,7 +79,7 @@ public class RemoteTransactionCoordinatorTest {
 
     @Test
     public void aCommitWhileARequestUsesTheTransaction_isAConflict() {
-        var txId = coordinator.begin("o");
+        var txId = coordinator.begin(UUID.randomUUID().toString(), "o");
         coordinator.resume(txId, "o");
         try {
             insert(1);
@@ -98,7 +99,7 @@ public class RemoteTransactionCoordinatorTest {
      */
     @Test
     public void aRollbackWhileARequestUsesTheTransaction_closesItWhenTheRequestLetsGo() {
-        var txId = coordinator.begin("o");
+        var txId = coordinator.begin(UUID.randomUUID().toString(), "o");
         coordinator.resume(txId, "o");
         insert(1);
 
@@ -117,7 +118,7 @@ public class RemoteTransactionCoordinatorTest {
 
     @Test
     public void suspend_alwaysLetsGoOfTheThread() {
-        var txId = coordinator.begin("o");
+        var txId = coordinator.begin(UUID.randomUUID().toString(), "o");
         coordinator.resume(txId, "o");
         onThread(() -> coordinator.rollback(txId, "o"));
 
@@ -132,7 +133,7 @@ public class RemoteTransactionCoordinatorTest {
     /** A request failed inside the transaction: its commit rolls back and says so (409), instead of answering success. */
     @Test
     public void theCommitOfADoomedTransaction_rollsBackAndIsAConflict() {
-        var txId = coordinator.begin("o");
+        var txId = coordinator.begin(UUID.randomUUID().toString(), "o");
         coordinator.resume(txId, "o");
         try {
             service.required(tx -> {
@@ -191,7 +192,7 @@ public class RemoteTransactionCoordinatorTest {
                         .withIdleTimeoutMs(50L));
         var executor = Executors.newSingleThreadScheduledExecutor();
         try (var reaper = quick.startReaper(executor, 20L)) {
-            var txId = quick.begin("o");
+            var txId = quick.begin(UUID.randomUUID().toString(), "o");
             var deadline = System.currentTimeMillis() + 5_000L;
             while (quick.exists(txId) && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20L);

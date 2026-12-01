@@ -50,6 +50,11 @@ public interface RemoteApplication {
         getSupport().setWsSession(ctx);
     }
 
+    /** Lets go of the connection, if it is still the one attached; see {@link RemoteApplicationSupport#detachWsSession}. */
+    default boolean detachWsSession(String wsSessionId) {
+        return getSupport().detachWsSession(wsSessionId);
+    }
+
     default String getClientIp() {
         return getSupport().getClientIp();
     }

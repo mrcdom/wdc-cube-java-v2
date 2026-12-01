@@ -960,11 +960,13 @@ The solution keeps the physical transaction **alive across requests** on the ser
 
 On the client, `StoreTransactions.BEAN` resolves to `RestTransactionService` (an implementation of `TransactionService` over HTTP, in `persistence.client`). A `required(...)`:
 
-1. does `POST /api/tx/begin` → receives the `txId` and binds it to the thread (`ThreadLocal`);
+1. names the transaction (`HttpTransport.newId()`, a UUID), does `POST /api/tx/begin` with `{"txId": …}` and binds it to the thread (`ThreadLocal`) — a begin that gets no answer is rolled back by that id, and the block fails;
 2. propagates the `txId` in the **`X-Tx-Id`** header on every repository call in the block (via `HttpTransport.setTransactionIdSupplier`) — the server joins them into the same physical transaction;
 3. on normal return does `POST /api/tx/commit`; on exception (or after `setRollbackOnly`), `POST /api/tx/rollback`.
 
 A commit whose response was lost — the transport got none (`NoResponseException`), a dropped connection, a timeout — may have committed. The client asks the server (`GET /api/tx/status`): `committed` is a success, `afterCommit` tasks included; `open` is rolled back and the block fails; anything else fails. Without that, the application would believe nothing was written, and the user would buy again. An error the server answered is final.
+
+**Each call goes once.** The JVM transport (`OkHttpTransport`) does not let OkHttp send a call again on its own when the connection it reused drops before the response: the server may have carried the call out, and an insert in the block would be made twice — in a transaction that then commits. A call with no response rises as `NoResponseException`, which the block treats as any failure (it rolls back). So that a pooled connection is not reused after the server closed it for being idle, the pool keeps one idle for less time than the server does.
 
 The propagation matrix (`requiresNew`, `mandatory`, `supports`, `notSupported`, `never`) mirrors the in-process implementation — single-threaded, like the server coordinator.
 
@@ -974,7 +976,7 @@ On the server side, `TxApiController` exposes `/api/tx/{begin,commit,rollback}`,
 
 | Operation | Effect |
 |----------|--------|
-| `begin` | opens the tx, suspends it and returns the `txId` |
+| `begin` | opens the tx under the client's `txId` and suspends it; the same begin again is that tx, an id another owner holds or already finished is refused (`409`) |
 | `resume` / `suspend` | binds/unbinds the tx on the thread serving each request |
 | `commit` / `rollback` | finish it and remove it from the registry |
 
@@ -982,7 +984,7 @@ The link to the requests is the pair of decorators mentioned above: when the req
 
 ```
 client (RestTransactionService)           server (TxApiController + coordinator)
-  begin ─────────────────────────────────▶ opens physical tx, suspends, returns txId
+  begin {txId} ──────────────────────────▶ opens physical tx under txId, suspends
   insert(purchase) [X-Tx-Id: txId] ───────▶ resume → runs in the tx → suspend
   insert(item)     [X-Tx-Id: txId] ───────▶ resume → runs in the tx → suspend
   commit           [X-Tx-Id: txId] ───────▶ resume → COMMIT → remove
@@ -1003,7 +1005,8 @@ The `RemoteTransactions.COORDINATOR` holder lives in `persistence.rest` (server 
 - **Caps (pool protection):** a **global** and a **per-owner** cap on open transactions at `begin` (each one holds a connection); exceeding them → `429`. This keeps one client from monopolizing/exhausting the pool.
 - **Unknown txs:** a call with a `txId` this server does not know — never begun here, ended, reaped, or held by another instance of the backend — gets `410 Gone` (`UnknownTransactionException`). With several instances, a client keeps its transaction's calls on one instance by routing on `X-Client-Id` ([running-several-instances.md](running-several-instances.md)).
 - **Abandoned txs:** each `txId` holds a live connection/transaction until the end. A *reaper* rolls back and removes by **idleness** (60s) **or** by **absolute lifetime** (10 min — stops the client that "pings" to never expire). It sweeps on every `begin` and periodically (15s), on the backend's scheduled executor (`startReaper`): a quiet server does not keep an abandoned transaction — its connection and its row locks — until someone opens another.
-- **Idempotency:** `commit`/`rollback` remember the outcome for a retention window — a retry (previous response lost) with the same outcome is a successful no-op; the opposite conflicts (`409`). `GET /api/tx/status` (`open`/`committed`/`rolledback`/`unknown`) disambiguates. Without `X-Tx-Id`, `commit`/`rollback`/`status` are malformed (`400`).
+- **Idempotency:** `commit`/`rollback` remember the outcome for a retention window — a retry (previous response lost) with the same outcome is a successful no-op; the opposite conflicts (`409`). `GET /api/tx/status` (`open`/`committed`/`rolledback`/`unknown`) disambiguates. Without `X-Tx-Id`, `commit`/`rollback`/`status` are malformed (`400`). A rollback of an id never begun here is recorded as rolled back: the client rolling back a begin whose answer it lost, the begin arriving after it is refused.
+- **Writes once per call:** every call carries `X-Request-Id`, an id per call. A write is carried out once per owner and id (`IdempotentWrites`, in `transactional`): the answer of one that succeeded is kept for two minutes, and the same call again — an HTTP client's own retry, a browser's included — gets it without running; a copy arriving while the first runs waits for it. A write that failed left nothing behind and is not kept. In this instance's memory: an API client stays on one instance ([ADR 0032](adr/0032-a-call-is-carried-out-once.md)).
 - **Concurrency:** a tx is single-threaded; concurrent use of the same `txId` is rejected (`409`) — the client must serialize a transaction's requests. Nor is a transaction finished under a request that is using it (a slow write the client gave up on): a commit then is refused (`409`), and a rollback counts at once — no other request joins — but closes the connection only when that request is done, not under its running statement.
 - **Observability:** the coordinator exposes `stats()` (gauges of open txs/owners + cumulative counters) and logs reaper runs/rejections.
 - **Configuration:** timeouts (idle/lifetime), outcome retention, caps and the sweep interval come from `application.toml` (`[database]` → `remoteTransaction.*`, in seconds), via `RemoteTransactionOptions.fromConfig`; when absent → the coordinator's defaults.
