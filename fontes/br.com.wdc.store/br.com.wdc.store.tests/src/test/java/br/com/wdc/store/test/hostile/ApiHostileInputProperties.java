@@ -21,6 +21,7 @@ import br.com.wdc.store.test.util.TestEnvironment;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
+import net.jqwik.api.Example;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
@@ -94,6 +95,58 @@ class ApiHostileInputProperties {
         env.userRepo().fetch(new UserCriteria());
         env.purchaseRepo().fetch(new PurchaseCriteria());
         env.purchaseItemRepo().fetch(new PurchaseItemCriteria());
+    }
+
+    /** A value of each JSON type, and texts no field of this API reads. */
+    static final List<String> WRONG_VALUES = List.of("true", "false", "0", "-1", "1.5", "1e400", "\"\"", "\"x\"",
+            "\"2026-13-45T99:00:00Z\"", "\"1\"", "[]", "[1]", "{}", "{\"id\":\"x\"}", "null");
+
+    /**
+     * Every field of every entity written through the API (the schemas of {@code docs/openapi.json}), with each value
+     * of the wrong type: what the generated calls may take hundreds of tries to hit, each one on its own. The id is
+     * that of a row the seed holds, so an update reads its body to the end.
+     */
+    @Example
+    void everyFieldWithEveryWrongValue_isNeverAServerFailure() throws Exception {
+        env.resetDatabase();
+        var spec = JsonParser.parseString(Files.readString(Path.of("../../../docs/openapi.json").toAbsolutePath()
+                .normalize(), StandardCharsets.UTF_8)).getAsJsonObject();
+        var schemas = spec.getAsJsonObject("components")
+                .getAsJsonObject("schemas");
+        var failures = new ArrayList<String>();
+        for (var path : spec.getAsJsonObject("paths").entrySet()) {
+            if (!path.getKey().endsWith("/insert") && !path.getKey().endsWith("/update")) {
+                continue;
+            }
+            var ref = path.getValue()
+                    .getAsJsonObject()
+                    .getAsJsonObject("post")
+                    .getAsJsonObject("requestBody")
+                    .getAsJsonObject("content")
+                    .getAsJsonObject("application/json")
+                    .getAsJsonObject("schema")
+                    .get("$ref")
+                    .getAsString();
+            var fields = schemas.getAsJsonObject(ref.substring(ref.lastIndexOf('/') + 1))
+                    .getAsJsonObject("properties")
+                    .keySet();
+            for (var field : fields) {
+                for (var value : WRONG_VALUES) {
+                    var body = field.equals("id") ? "{\"id\":" + value + "}"
+                            : "{\"id\":1,\"" + field + "\":" + value + "}";
+                    var response = HTTP.send(HttpRequest.newBuilder(URI.create(env.baseUrl() + path.getKey()))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(body))
+                            .build(), HttpResponse.BodyHandlers.ofString());
+                    if (response.statusCode() >= 500) {
+                        failures.add("POST " + path.getKey() + " " + body + " -> " + response.statusCode());
+                    }
+                }
+            }
+        }
+        if (!failures.isEmpty()) {
+            throw new AssertionError(String.join("\n", failures));
+        }
     }
 
     @Provide
