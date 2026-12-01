@@ -47,16 +47,6 @@ public class CartViewSwt extends AbstractViewSwt {
     }
 
     @Override
-    protected void onRebuild() {
-        this.notRendered = true;
-        this.emptyCard = null;
-        this.filledCard = null;
-        this.errorBanner = null;
-        this.itemsContainer = null;
-        this.totalValueLabel = null;
-    }
-
-    @Override
     public void doUpdate() {
         if (this.notRendered) {
             initialRender();

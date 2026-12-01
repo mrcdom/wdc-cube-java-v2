@@ -10,9 +10,10 @@ Centralize the SWT code that does not depend on how the scope is obtained (local
 
 ```
 br.com.wdc.store.view.swt/
-├── AbstractViewSwt.java              # Base for all views (performUpdate/rebuild, thread safety)
+├── AbstractViewSwt.java              # Base for all views (performUpdate, held views, guarded actions)
 ├── SwtApp.java                       # SWT application contract (navigation, dirty flush)
-├── ScheduledExecutorSwtAdapter.java  # Bridge ConcurrentExecutor → SWT Display thread
+├── LiveScopes.java                   # Whether a scope still belongs to a live presenter
+├── ScheduledExecutorSwtAdapter.java  # Timed tasks run as presenter actions
 ├── impl/                             # View implementations
 │   ├── RootViewSwt.java
 │   ├── LoginViewSwt.java
@@ -43,7 +44,8 @@ br.com.wdc.store.view.swt/
     ├── FormDataUtils.java            # Shortcuts for FormData/FormAttachment
     ├── SlotComposite.java            # Container that swaps the active child (slot navigation)
     ├── StackComposite.java           # Stacked container (SWT CardLayout)
-    └── ProductImageCache.java        # Product image cache (SWT Image)
+    ├── ImageLoads.java               # Image reads off the UI thread, with a marker for none/failed
+    └── ProductImageCache.java        # Product images (SWT Image) over ImageLoads
 ```
 
 ## Dependencies

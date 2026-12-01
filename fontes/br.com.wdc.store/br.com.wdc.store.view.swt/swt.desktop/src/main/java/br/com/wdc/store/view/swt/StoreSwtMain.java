@@ -21,15 +21,14 @@ import br.com.wdc.framework.commons.util.Defer;
 import br.com.wdc.framework.domain.security.CryptoProvider;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.store.domain.StoreConfig;
-import br.com.wdc.store.domain.user.UserCriteria;
-import br.com.wdc.store.domain.user.UserRepository;
 import br.com.wdc.store.i18n.StoreMessages;
 import br.com.wdc.store.persistence.impl.LocalDataSource;
 import br.com.wdc.store.persistence.impl.StoreRepositoryBootstrap;
+import br.com.wdc.store.presentation.StorageKeys;
 import br.com.wdc.store.presentation.presenter.RootKeys;
-import br.com.wdc.store.presentation.presenter.open.login.structs.Subject;
 import br.com.wdc.store.scripts.sgbd.DBCreate;
 import br.com.wdc.store.view.swt.util.I18n;
+import br.com.wdc.store.view.swt.util.ProductImageCache;
 
 public class StoreSwtMain {
 
@@ -42,7 +41,7 @@ public class StoreSwtMain {
     private final Defer cleanUp = new Defer();
     private final Path workDir;
     private ScheduledExecutorService executorService;
-    private StoreSwtApplication app;
+    private volatile StoreSwtApplication app;
     private boolean devMode;
 
     /** Entry point: {@code [--workdir=<folder>]}, or {@code STORE_WORKDIR} ({@link StoreConfig}). */
@@ -107,50 +106,63 @@ public class StoreSwtMain {
         }
 
         var display = Display.getDefault();
-        // macOS: must be called AFTER Display.getDefault() — Display's constructor calls
-        // NSApplicationLoad() which reinitialises NSApplication and overrides any
-        // icon set via -Xdock:icon or apple.awt.application.icon.
-        var appIcon = loadAppIcon(display);
-        setDockIcon(appIcon);
+        try {
+            // macOS: must be called AFTER Display.getDefault() — Display's constructor calls
+            // NSApplicationLoad() which reinitialises NSApplication and overrides any
+            // icon set via -Xdock:icon or apple.awt.application.icon.
+            var appIcon = loadAppIcon(display);
+            setDockIcon(appIcon);
 
-        var shell = new Shell(display, SWT.SHELL_TRIM);
-        if (appIcon != null) {
-            shell.setImage(appIcon);
-        }
-        shell.setText(I18n.text(StoreMessages.APP_NAME));
-        shell.setSize(800, 820);
+            var shell = new Shell(display, SWT.SHELL_TRIM);
+            if (appIcon != null) {
+                shell.setImage(appIcon);
+            }
+            shell.setText(I18n.text(StoreMessages.APP_NAME));
+            shell.setSize(800, 820);
 
-        var monitor = display.getPrimaryMonitor().getBounds();
-        var size = shell.getSize();
-        shell.setLocation((monitor.width - size.x) / 2, (monitor.height - size.y) / 2);
+            var monitor = display.getPrimaryMonitor().getBounds();
+            var size = shell.getSize();
+            shell.setLocation((monitor.width - size.x) / 2, (monitor.height - size.y) / 2);
 
-        shell.setLayout(new StackLayout());
+            shell.setLayout(new StackLayout());
 
-        this.app = new StoreSwtApplication(display, shell);
-        cleanUp.push(this.app::release);
+            this.app = new StoreSwtApplication(display, shell);
+            cleanUp.push(this.app::release);
 
-        this.app.setDevMode(this.devMode);
-        this.app.start();
-        tryRestoreSession();
+            // A failure in a listener is logged and alerted; the event loop goes on
+            display.setRuntimeExceptionHandler(caught -> this.app.alertFromUiThread("UI event", caught));
+            display.setErrorHandler(caught -> this.app.alertFromUiThread("UI event", caught));
 
-        var savedIntent = tryRestoreIntent();
-        if (savedIntent != null) {
-            this.app.safeGo(savedIntent);
-        } else {
-            this.app.runPresenterAction(() -> new RootKeys(this.app).flip());
-        }
-        this.app.runPresenterAction(() -> this.app.markAllViewsDirty());
+            this.app.setDevMode(this.devMode);
+            this.app.start();
 
-        shell.open();
+            // The user's sign-in comes back with the persistent token, when the root presenter starts (tryAutoLogin)
+            var savedIntent = tryRestoreIntent();
+            if (savedIntent != null) {
+                this.app.safeGo(savedIntent);
+            } else {
+                this.app.runPresenterAction(() -> new RootKeys(this.app).flip());
+            }
+            this.app.runPresenterAction(() -> this.app.markAllViewsDirty());
 
-        while (!shell.isDisposed()) {
-            if (!display.readAndDispatch()) {
-                display.sleep();
+            shell.open();
+
+            while (!shell.isDisposed()) {
+                if (!display.readAndDispatch()) {
+                    display.sleep();
+                }
+            }
+        } finally {
+            try {
+                stop();
+            } catch (RuntimeException caught) {
+                LOG.error("Failed to shut down cleanly", caught);
+            } finally {
+                if (!display.isDisposed()) {
+                    display.dispose();
+                }
             }
         }
-
-        stop();
-        display.dispose();
     }
 
     private void init(Defer cleanUp) throws Exception {
@@ -160,13 +172,26 @@ public class StoreSwtMain {
         CryptoProvider.BEAN.set(new JceCryptoProvider());
         cleanUp.push(() -> CryptoProvider.BEAN.set(null));
 
-        this.executorService = Executors.newScheduledThreadPool(2);
+        // Daemon threads: a timer left behind does not keep the process alive after the window closes
+        this.executorService = Executors.newScheduledThreadPool(2, task -> {
+            var thread = new Thread(task, "store-scheduler");
+            thread.setDaemon(true);
+            return thread;
+        });
         cleanUp.push(() -> {
             this.executorService.shutdownNow();
             this.executorService = null;
         });
 
-        ScheduledExecutor.BEAN.set(new ScheduledExecutorSwtAdapter(this.executorService, Display.getDefault()));
+        // The tasks run as presenter actions; the ones due before the application exists run on the timer's thread
+        ScheduledExecutor.BEAN.set(new ScheduledExecutorSwtAdapter(this.executorService, task -> {
+            var current = this.app;
+            if (current != null) {
+                current.runPresenterAction(task);
+            } else {
+                task.run();
+            }
+        }));
         cleanUp.push(() -> ScheduledExecutor.BEAN.set(null));
 
         var dataDir = StoreConfig.getDataDir();
@@ -174,6 +199,16 @@ public class StoreSwtMain {
 
         StoreRepositoryBootstrap.initialize(db.dataSource(), config.getBoolean("database.logSql", false),
                 db.dialect(), cleanUp);
+
+        // A product image changed in this process: the window reads it again
+        var imageChanges = br.com.wdc.store.persistence.impl.repository.ProductImageCache.onChanged(productId -> {
+            if (productId != null) {
+                ProductImageCache.getInstance().evict(productId);
+            } else {
+                ProductImageCache.getInstance().clear();
+            }
+        });
+        cleanUp.push(imageChanges::remove);
 
         try (var connection = db.dataSource().getConnection()) {
             var command = new DBCreate()
@@ -236,35 +271,11 @@ public class StoreSwtMain {
         cleanUp.run();
     }
 
-    private void tryRestoreSession() {
-        if (this.app == null) return;
-        var storage = this.app.clientPersistentStore();
-
-        var savedUserId = storage.get("session.userId");
-        if (savedUserId == null) return;
-
-        try {
-            var userId = Long.parseLong(savedUserId);
-            var users = UserRepository.BEAN.get().fetch(
-                    new UserCriteria()
-                            .withUserId(userId)
-                            .withProjection(Subject.projection()), 0, 1);
-            if (!users.isEmpty()) {
-                this.app.setSubject(Subject.create(users.get(0)));
-                LOG.info("Session restored for userId={}", userId);
-            } else {
-                storage.remove("session.userId");
-            }
-        } catch (Exception e) {
-            LOG.warn("Session restore failed: {}", e.getMessage());
-            storage.remove("session.userId");
-        }
-    }
-
+    /** The address the user left, when there is a persistent token to sign in with; the presenters check both. */
     private String tryRestoreIntent() {
-        if (this.app.getSubject() == null) return null;
-
         var storage = this.app.clientPersistentStore();
+        var token = storage.secure().get(StorageKeys.AUTH_TOKEN);
+        if (token == null || token.isBlank()) return null;
 
         var savedIntent = storage.get("session.intent");
         if (savedIntent == null || savedIntent.isBlank()) return null;

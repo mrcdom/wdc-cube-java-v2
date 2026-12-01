@@ -76,16 +76,6 @@ public class PurchasesPanelViewSwt extends AbstractViewSwt {
         }
     }
 
-    @Override
-    protected void onRebuild() {
-        this.notRendered = true;
-        this.listPanel = null;
-        this.itemSlots.clear();
-        this.paginationCanvas = null;
-        this.lastHash = 0;
-        this.lastCapacity = 0;
-    }
-
     private void initialRender() {
         var layout = new GridLayout(1, false);
         layout.marginWidth = 12;

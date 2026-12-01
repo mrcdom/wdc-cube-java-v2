@@ -68,6 +68,15 @@ public interface SwtApp {
      */
     void viewLeft(AbstractViewSwt view);
 
+    /**
+     * Whether the view still draws a scope the presenters use, asked on the action thread before an action of the view
+     * runs. The local application checks that the scope, or the scope that holds it, belongs to a live presenter; the
+     * remote shell leaves that to the host.
+     */
+    default boolean drawsLiveScope(AbstractViewSwt view) {
+        return true;
+    }
+
     /** The view was released: it no longer draws a scope. */
     void forgetView(AbstractViewSwt view);
 }

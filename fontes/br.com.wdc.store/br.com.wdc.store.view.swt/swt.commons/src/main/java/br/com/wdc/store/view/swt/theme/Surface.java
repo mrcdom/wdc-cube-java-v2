@@ -89,7 +89,8 @@ public final class Surface {
             var tl = new TextLayout(e.display);
             tl.setText(msg);
             tl.setFont(Theme.FONT_BODY);
-            tl.setWidth(bounds.width - textX - 12);
+            // TextLayout refuses a width of zero or less, which a narrow window gives
+            tl.setWidth(Math.max(1, bounds.width - textX - 12));
             gc.setForeground(Theme.FG_ERROR);
             tl.draw(gc, textX, 12);
             int neededHeight = tl.getBounds().height + 24;

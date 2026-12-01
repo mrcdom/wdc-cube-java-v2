@@ -64,7 +64,8 @@ public class ErrorBanner extends Canvas {
             var tl = new TextLayout(ev.display);
             tl.setText(msg);
             tl.setFont(Theme.FONT_BODY);
-            tl.setWidth(area.width - textX - 12);
+            // TextLayout refuses a width of zero or less, which a narrow window gives
+            tl.setWidth(Math.max(1, area.width - textX - 12));
             gc.setForeground(Theme.FG_ERROR);
             int textY = (area.height - tl.getBounds().height) / 2;
             tl.draw(gc, textX, textY);
