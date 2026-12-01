@@ -6,7 +6,7 @@ Two backend instances behind nginx, as [running-several-instances.md](../../../d
 |---|---|---|
 | `postgres` | PostgreSQL 18, the shared database | — |
 | `store-a`, `store-b` | the backend, on its mesh (`cluster.peers`) | 18081, 18082 (direct, for checks) |
-| `nginx` | the one address: affinity (a tab's socket by session id, an API client by `X-Client-Id`) and the `/api/auth` limit per address | **18080** |
+| `nginx` | the one address: affinity (a tab's socket by session id, an API client by `X-Client-Id`) and the `/api/auth` and `/api/tx/begin` limits per address | **18080** |
 | `prometheus` | scrapes both instances' `/metrics` with the management token | 19090 |
 
 It is not a Maven module: nothing in the reactor builds it.

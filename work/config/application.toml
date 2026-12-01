@@ -60,12 +60,18 @@ pool.minIdle = 20
 
 # Client-driven remote transaction (REST coordinator). Durations in seconds / counts.
 # Missing keys → RemoteTransactionCoordinatorImpl defaults (shown below).
-# remoteTransaction.idleTimeoutSeconds = 60       # idle time before the reaper rolls the tx back
-# remoteTransaction.maxLifetimeSeconds = 600      # absolute lifetime (even while active)
+# remoteTransaction.idleTimeoutSeconds = 5        # idle time before the reaper rolls the tx back
+# remoteTransaction.maxLifetimeSeconds = 30       # absolute lifetime (even while active)
 # remoteTransaction.outcomeRetentionSeconds = 300 # commit/rollback idempotency window
-# remoteTransaction.maxOpen = 128                 # global cap on open txs (protects the pool)
-# remoteTransaction.maxOpenPerOwner = 16          # per-owner cap
-# remoteTransaction.reapIntervalSeconds = 15      # how often the reaper sweeps abandoned txs
+# remoteTransaction.maxOpen = <pool.maxSize - reservedConnections>  # global cap on open txs
+# remoteTransaction.reservedConnections = 10      # connections the remote txs leave to the rest, when maxOpen is unset
+# remoteTransaction.maxOpenPerOwner = 16          # per-client cap
+# remoteTransaction.maxOpenPerUser = 1            # a user's txs of their own at once; the next begin waits its turn
+# remoteTransaction.maxQueuedPerUser = 4          # begins of one user waiting at once; past them, 429
+# remoteTransaction.queueWaitSeconds = 10         # how long a begin waits for its turn; past it, 429
+# remoteTransaction.maxNestedPerTransaction = 1   # requiresNew txs beside an open one at once
+# remoteTransaction.maxRetainedOutcomes = 10000   # outcomes kept for idempotency at most
+# remoteTransaction.reapIntervalSeconds = 1       # how often the reaper sweeps abandoned txs
 
 [server]
 # HTTP port

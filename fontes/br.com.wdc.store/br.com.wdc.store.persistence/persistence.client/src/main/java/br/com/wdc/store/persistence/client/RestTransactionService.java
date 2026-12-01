@@ -87,7 +87,7 @@ public final class RestTransactionService implements TransactionService {
         if (existing != null) {
             return participate(existing, work); // already in a remote transaction
         }
-        return runInNewTx(work);
+        return runInNewTx(work, null);
     }
 
     // :: REQUIRES_NEW
@@ -104,7 +104,8 @@ public final class RestTransactionService implements TransactionService {
             CURRENT.remove(); // suspend: inner calls do not carry the outer txId
         }
         try {
-            return runInNewTx(work);
+            // beside the outer one, named to the server: it does not wait for the user's turn, which the outer holds
+            return runInNewTx(work, outer != null ? outer.txId : null);
         } finally {
             if (outer != null) {
                 CURRENT.set(outer);
@@ -202,8 +203,8 @@ public final class RestTransactionService implements TransactionService {
         }
     }
 
-    private <T> T runInNewTx(Function<TransactionContext, T> work) {
-        var state = new TxState(remoteBegin());
+    private <T> T runInNewTx(Function<TransactionContext, T> work, String parentTxId) {
+        var state = new TxState(remoteBegin(parentTxId));
         CURRENT.set(state);
         T result;
         List<Runnable> afterCommit = List.of();
@@ -272,11 +273,13 @@ public final class RestTransactionService implements TransactionService {
      * opened it: it is rolled back by that id (on a server where it never arrived, the id is recorded as rolled back,
      * and a begin arriving late is refused), and the block fails.
      */
-    private String remoteBegin() {
+    private String remoteBegin(String parentTxId) {
         var chosen = transport.newId();
+        var body = parentTxId == null ? "{\"txId\":\"" + chosen + "\"}"
+                : "{\"txId\":\"" + chosen + "\",\"parentTxId\":\"" + parentTxId + "\"}";
         String response;
         try {
-            response = transport.postJson("/api/tx/begin", "{\"txId\":\"" + chosen + "\"}");
+            response = transport.postJson("/api/tx/begin", body);
         } catch (NoResponseException lost) {
             CURRENT.set(new TxState(chosen));
             try {

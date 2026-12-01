@@ -45,9 +45,19 @@ public interface RemoteTransactionCoordinator {
      *
      * @param txId     the client's id for the transaction: 1 to {@value #MAX_TX_ID_LENGTH} letters, digits or
      *                 {@code -} (a UUID)
-     * @param ownerKey opaque owner key (revalidated in the following operations); {@code null} = no owner
+     * @param ownerKey   opaque owner key (revalidated in the following operations); {@code null} = no owner
+     * @param principal  who the transaction counts against — the user, whatever client opens it: a principal has its
+     *                   own few transactions open at once, and a begin beyond them waits its turn, in order, a little
+     *                   while; {@code null} = not limited this way
+     * @param parentTxId the open transaction this one runs beside ({@code requiresNew}): it does not wait for a turn,
+     *                   and a transaction has one such at a time; {@code null} = a transaction of its own
      */
-    String begin(String txId, String ownerKey);
+    String begin(String txId, String ownerKey, String principal, String parentTxId);
+
+    /** {@link #begin(String, String, String, String)} with no principal to limit, and no parent. */
+    default String begin(String txId, String ownerKey) {
+        return begin(txId, ownerKey, null, null);
+    }
 
     /** The longest transaction id accepted. */
     int MAX_TX_ID_LENGTH = 64;

@@ -291,6 +291,7 @@ The reference implementation favors clarity over a hardened deployment. Before p
 | Area | As implemented | Consequence | Hardening |
 |------|----------------|-------------|-----------|
 | Password storage | SCRAM-SHA-256 verifiers, 4096 PBKDF2 iterations | A database leak costs one PBKDF2 run per guessed password | More iterations as clients allow (each verifier keeps its count); a server-side pepper |
+| Remote transactions | One per user at a time, its other begins queued (4, 10 s); counted in each instance's memory | A user that reaches N instances can hold N transactions, each a pooled connection | Route a client to one instance (`X-Client-Id`); keep each instance's global cap below its pool |
 | Per-address limit | In each instance's memory; the address is the connection's | With N instances, up to N times the limit; behind a proxy every client is the proxy | Limit per address at the proxy |
 | Persistent token revocation | Removed from the client on logout; not revocable on the server | A copied token is valid for 30 days | A server-side list of persistent tokens |
 | Sessions | In the database, held in each instance's memory once read; a change told to the other instances over their mesh | Without the mesh (`cluster.peers`), a session ended on one instance stays valid on another that holds it, until its access token expires (30 min); the mesh's messages, session ids included, are not encrypted by it | Run the mesh between instances that share `security.jwt.secret`; `wss://` addresses outside a private network |

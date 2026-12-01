@@ -6,6 +6,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -53,20 +55,30 @@ import br.com.wdc.framework.domain.transaction.UnknownTransactionException;
 public final class RemoteTransactionCoordinatorImpl implements RemoteTransactionCoordinator {
 
     /** Maximum idle time (ms) before a remote transaction is rolled back and removed. */
-    public static final long DEFAULT_IDLE_TIMEOUT_MS = 60_000L;
+    public static final long DEFAULT_IDLE_TIMEOUT_MS = 5_000L;
     /**
      * <b>Absolute</b> lifetime (ms) since opening: beyond this the transaction is rolled back even if active, keeping a
      * client that "pings" before each idle timeout from holding a connection indefinitely.
      */
-    public static final long DEFAULT_MAX_LIFETIME_MS = 600_000L; // 10 min
+    public static final long DEFAULT_MAX_LIFETIME_MS = 30_000L;
     /** Window (ms) during which the outcome of a finished transaction is remembered, to make commit/rollback idempotent. */
     public static final long DEFAULT_OUTCOME_RETENTION_MS = 300_000L; // 5 min
     /** Interval (ms) of the periodic sweep started by {@link #startReaper}. */
-    public static final long DEFAULT_REAP_INTERVAL_MS = 15_000L;
+    public static final long DEFAULT_REAP_INTERVAL_MS = 1_000L;
     /** Global cap on open remote transactions (each one holds a connection) — protects the pool. */
     public static final int DEFAULT_MAX_OPEN = 128;
     /** Cap on open remote transactions per owner — keeps one client from monopolizing the pool. */
     public static final int DEFAULT_MAX_OPEN_PER_OWNER = 16;
+    /** Transactions of their own a principal (a user) may have open at once; the next begin waits its turn. */
+    public static final int DEFAULT_MAX_OPEN_PER_PRINCIPAL = 1;
+    /** Begins of one principal that may wait for a turn at once; past them, a begin is refused (429). */
+    public static final int DEFAULT_MAX_QUEUED_PER_PRINCIPAL = 4;
+    /** How long a begin waits for its turn before it is refused (429). */
+    public static final long DEFAULT_QUEUE_WAIT_MS = 10_000L;
+    /** Transactions beside an open one ({@code requiresNew}) it may have open at once. */
+    public static final int DEFAULT_MAX_NESTED_PER_TRANSACTION = 1;
+    /** Outcomes kept for idempotency at most: a rollback of an id never begun records none past it. */
+    public static final int DEFAULT_MAX_RETAINED_OUTCOMES = 10_000;
 
     private final Supplier<DataSource> dataSourceSupplier;
     private final long idleTimeoutMs;
@@ -75,6 +87,13 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
     private final int maxOpen;
     private final int maxOpenPerOwner;
     private final long reapIntervalMs;
+    private final int maxOpenPerPrincipal;
+    private final int maxQueuedPerPrincipal;
+    private final long queueWaitMs;
+    private final int maxNestedPerTransaction;
+    private final int maxRetainedOutcomes;
+    /** The turns of each principal: its transactions of their own open, and the begins waiting for one. */
+    private final ConcurrentHashMap<String, Turns> turnsByPrincipal = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Entry> registry = new ConcurrentHashMap<>();
     /** Rolled back while a request was using them: they close when it lets go of them ({@link #suspend}). */
     private final ConcurrentHashMap<String, Entry> closingInUse = new ConcurrentHashMap<>();
@@ -104,10 +123,15 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
         this.maxOpen = options.maxOpen();
         this.maxOpenPerOwner = options.maxOpenPerOwner();
         this.reapIntervalMs = options.reapIntervalMs();
+        this.maxOpenPerPrincipal = options.maxOpenPerPrincipal();
+        this.maxQueuedPerPrincipal = options.maxQueuedPerPrincipal();
+        this.queueWaitMs = options.queueWaitMs();
+        this.maxNestedPerTransaction = options.maxNestedPerTransaction();
+        this.maxRetainedOutcomes = options.maxRetainedOutcomes();
     }
 
     @Override
-    public String begin(String txId, String ownerKey) {
+    public String begin(String txId, String ownerKey, String principal, String parentTxId) {
         if (txId == null || txId.isEmpty() || txId.length() > MAX_TX_ID_LENGTH || !TX_ID.matcher(txId).matches()) {
             throw new InvalidRequestException("A transaction id is 1 to " + MAX_TX_ID_LENGTH
                     + " letters, digits or '-'");
@@ -117,16 +141,24 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
             return txId;
         }
         enforceLimits(ownerKey);
+        // beside an open transaction (requiresNew): no turn to wait for, one at a time; otherwise the principal's turn
+        var parent = parentTxId != null ? claimNested(parentTxId, ownerKey) : null;
+        var turnPrincipal = parent == null ? principal : null;
+        if (turnPrincipal != null) {
+            awaitTurn(turnPrincipal);
+        }
         TransactionScope scope;
         try {
             scope = TransactionScope.beginNew(dataSource()); // CURRENT = scope (owner)
             TransactionScope.suspend(); // detaches from the thread; the scope stays alive
         } catch (Exception e) {
+            giveBack(turnPrincipal, parent);
             throw new TransactionSystemException("Failed to open the remote transaction", e);
         }
-        var entry = new Entry(scope, ownerKey);
+        var entry = new Entry(scope, ownerKey, turnPrincipal, parent);
         if (outcomes.containsKey(txId) || registry.putIfAbsent(txId, entry) != null) {
             // the same id began (or finished) meanwhile, from another request: this one's transaction is not needed
+            giveBack(turnPrincipal, parent);
             rollbackQuietly(entry);
             if (alreadyBegun(txId, ownerKey)) {
                 return txId;
@@ -137,6 +169,114 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
         begunCount.incrementAndGet();
         LOG.debug("remote tx opened: {} (owner={}, open={})", txId, ownerKey, registry.size());
         return txId;
+    }
+
+    /** Takes the place beside the open transaction {@code parentTxId}: its owner's, and free. */
+    private Entry claimNested(String parentTxId, String ownerKey) {
+        var parent = require(parentTxId);
+        verifyOwner(parent.owner, ownerKey);
+        synchronized (parent) {
+            if (parent.finished) {
+                throw unknown(parentTxId);
+            }
+            if (parent.nested >= maxNestedPerTransaction) {
+                throw new TransactionConflictException("Remote transaction " + parentTxId + " already has "
+                        + maxNestedPerTransaction + " beside it open");
+            }
+            parent.nested++;
+        }
+        return parent;
+    }
+
+    /**
+     * Waits for the principal's turn: one of its few transactions of their own. The begins wait in the order they came,
+     * up to {@code maxQueuedPerPrincipal} at once and {@code queueWaitMs} each — past either, a 429 to try again. A user
+     * opening transactions from as many clients as it likes still holds only its few connections.
+     */
+    private void awaitTurn(String principal) {
+        while (true) {
+            var turns = turnsByPrincipal.computeIfAbsent(principal, p -> new Turns());
+            turns.lock.lock();
+            try {
+                if (turnsByPrincipal.get(principal) != turns) {
+                    continue; // let go of while this begin reached it: take the current one
+                }
+                if (turns.open < maxOpenPerPrincipal && turns.waiting == 0) {
+                    turns.open++;
+                    return;
+                }
+                if (turns.waiting >= maxQueuedPerPrincipal) {
+                    throw refusedTurn(principal, "too many begins waiting");
+                }
+                turns.waiting++;
+                try {
+                    var left = TimeUnit.MILLISECONDS.toNanos(queueWaitMs);
+                    while (turns.open >= maxOpenPerPrincipal) {
+                        if (left <= 0) {
+                            throw refusedTurn(principal, "no turn within " + queueWaitMs + " ms");
+                        }
+                        left = turns.freed.awaitNanos(left);
+                    }
+                    turns.open++;
+                    return;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw refusedTurn(principal, "interrupted while waiting");
+                } finally {
+                    turns.waiting--;
+                }
+            } finally {
+                turns.lock.unlock();
+            }
+        }
+    }
+
+    private TransactionLimitExceededException refusedTurn(String principal, String why) {
+        rejectedByLimitCount.incrementAndGet();
+        LOG.debug("remote tx begin refused for {}: {}", principal, why);
+        return new TransactionLimitExceededException("Too many remote transactions at once: " + why,
+                Math.max(1, TimeUnit.MILLISECONDS.toSeconds(queueWaitMs)));
+    }
+
+    /** The principal's turn, or the place beside the parent, back: the transaction that took it is over. */
+    private void giveBack(String principal, Entry parent) {
+        if (parent != null) {
+            synchronized (parent) {
+                parent.nested--;
+            }
+            return;
+        }
+        if (principal == null) {
+            return;
+        }
+        var turns = turnsByPrincipal.get(principal);
+        if (turns == null) {
+            return;
+        }
+        turns.lock.lock();
+        try {
+            turns.open--;
+            turns.freed.signal(); // the first begin waiting
+            if (turns.open == 0 && turns.waiting == 0) {
+                turnsByPrincipal.remove(principal, turns);
+            }
+        } finally {
+            turns.lock.unlock();
+        }
+    }
+
+    /** A transaction leaves the registry: its owner has one fewer, and its turn (or its place) goes back. */
+    private void retire(Entry entry) {
+        untrackOwner(entry.owner);
+        giveBack(entry.principal, entry.parent);
+    }
+
+    /** The turns of one principal; guarded by {@link #lock}, whose waiters are woken in the order they came. */
+    private static final class Turns {
+        final ReentrantLock lock = new ReentrantLock(true);
+        final Condition freed = lock.newCondition();
+        int open;
+        int waiting;
     }
 
     private static final Pattern TX_ID = Pattern.compile("[A-Za-z0-9-]+");
@@ -307,7 +447,7 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
             }
             switch (action) {
                 case NOW -> {
-                    untrackOwner(entry.owner);
+                    retire(entry);
                     try {
                         closeAndRecord(txId, entry, rollback);
                     } finally {
@@ -316,7 +456,7 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                     return;
                 }
                 case DEFERRED -> {
-                    untrackOwner(entry.owner);
+                    retire(entry);
                     outcomes.put(txId, new Finalized(false, entry.owner));
                     registry.remove(txId, entry);
                     rolledBackCount.incrementAndGet();
@@ -364,7 +504,7 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
     /** Retry path: the transaction is no longer open. Idempotent if the previous outcome matches the request. */
     private void finishAlreadyFinalized(String txId, String ownerKey, boolean rollback) {
         var prior = outcomes.get(txId);
-        if (prior == null && rollback && ownerKey != null) {
+        if (prior == null && rollback && ownerKey != null && outcomes.size() < maxRetainedOutcomes) {
             // A rollback of an id never begun here: the client rolls back a begin whose answer it lost, and the begin
             // never arrived — or has not yet. The id is recorded as rolled back, so a begin arriving late is refused
             // instead of opening a transaction nobody will finish.
@@ -420,8 +560,8 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                 var entry = e.getValue();
                 var idleExpired = entry.lastUsedAt < idleDeadline;
                 var lifetimeExpired = (now - entry.createdAt) >= maxLifetimeMs;
-                if ((idleExpired || lifetimeExpired) && claimExpired(entry)) {
-                    untrackOwner(entry.owner);
+                if ((idleExpired && !entry.hasNested() || lifetimeExpired) && claimExpired(entry)) {
+                    retire(entry);
                     rollbackQuietly(entry);
                     outcomes.put(e.getKey(), new Finalized(false, entry.owner)); // reaped = rolledback (disambiguates the retry)
                     registry.remove(e.getKey(), entry); // only now: until the outcome exists, the status says open
@@ -494,10 +634,23 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
         boolean finished;
         final long createdAt = System.currentTimeMillis();
         volatile long lastUsedAt = System.currentTimeMillis();
+        /** The principal whose turn this transaction holds; {@code null} beside a parent, or not limited. */
+        final String principal;
+        /** The open transaction this one runs beside ({@code requiresNew}); {@code null} for one of its own. */
+        final Entry parent;
+        /** Transactions beside this one open now; touched only under the entry's lock. */
+        int nested;
 
-        Entry(TransactionScope scope, String owner) {
+        Entry(TransactionScope scope, String owner, String principal, Entry parent) {
             this.scope = scope;
             this.owner = owner;
+            this.principal = principal;
+            this.parent = parent;
+        }
+
+        /** While one runs beside it, it waits for that one: not idle, however long that takes (within its lifetime). */
+        synchronized boolean hasNested() {
+            return nested > 0;
         }
 
         void touch() {

@@ -55,26 +55,47 @@ public final class TxApiController {
      */
     private static void begin(Context ctx) {
         SecurityEnforcer.requireAuthenticated();
-        var txId = coordinator().begin(txIdOfBody(ctx.body()), currentOwnerKey(ctx));
+        var request = BeginRequest.of(ctx.body());
+        var txId = coordinator().begin(request.txId(), currentOwnerKey(ctx), currentPrincipal(ctx),
+                request.parentTxId());
         ctx.json(Map.of("txId", txId));
     }
 
-    private static String txIdOfBody(String body) {
-        var reader = new JsonStreamReader(body == null || body.isBlank() ? "{}" : body);
-        String txId = null;
-        reader.beginObject();
-        while (reader.hasNext()) {
-            if ("txId".equals(reader.nextName())) {
-                txId = InputCoerceUtils.asString(reader);
-            } else {
-                reader.skipValue();
+    /** {@code {"txId": "<uuid>", "parentTxId": "<the open one, for a requiresNew>"}}. */
+    private record BeginRequest(String txId, String parentTxId) {
+
+        static BeginRequest of(String body) {
+            var reader = new JsonStreamReader(body == null || body.isBlank() ? "{}" : body);
+            String txId = null;
+            String parentTxId = null;
+            reader.beginObject();
+            while (reader.hasNext()) {
+                switch (reader.nextName()) {
+                    case "txId" -> txId = InputCoerceUtils.asString(reader);
+                    case "parentTxId" -> parentTxId = InputCoerceUtils.asString(reader);
+                    default -> reader.skipValue();
+                }
             }
+            reader.endObject();
+            if (txId == null) {
+                throw new InvalidRequestException("Missing txId: the client names the transaction it begins");
+            }
+            return new BeginRequest(txId, parentTxId);
         }
-        reader.endObject();
-        if (txId == null) {
-            throw new InvalidRequestException("Missing txId: the client names the transaction it begins");
+    }
+
+    /**
+     * Who a transaction counts against: the user, whatever client (tab, app) opens it — {@code "user:<id>"}; without
+     * security, the client ({@code "anon:<client>"}); {@code null} when there is neither. A user has its one transaction
+     * at a time, and the begins of its other clients wait their turn: varying {@value #CLIENT_HEADER} does not open more.
+     */
+    static String currentPrincipal(Context ctx) {
+        var sc = SecurityContext.CURRENT.get();
+        if (sc != null) {
+            return "user:" + sc.userId();
         }
-        return txId;
+        var clientId = ctx.header(CLIENT_HEADER);
+        return clientId != null && !clientId.isBlank() ? "anon:" + clientId.trim() : null;
     }
 
     private static void commit(Context ctx) {
