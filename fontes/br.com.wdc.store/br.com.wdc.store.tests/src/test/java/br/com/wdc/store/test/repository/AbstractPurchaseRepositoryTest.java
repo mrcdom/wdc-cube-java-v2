@@ -7,12 +7,13 @@ import java.util.List;
 
 import org.junit.Test;
 
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionList;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
+import br.com.wdc.store.domain.product.Product;
 import br.com.wdc.store.domain.purchase.Purchase;
 import br.com.wdc.store.domain.purchase.PurchaseCriteria;
 import br.com.wdc.store.domain.purchase.PurchaseRepository;
-import br.com.wdc.store.domain.product.Product;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemRepository;
@@ -41,6 +42,24 @@ public abstract class AbstractPurchaseRepositoryTest {
 	public void fetchAll_returnsSeededPurchases() {
 		List<Purchase> purchases = repo().fetch(new PurchaseCriteria());
 		assertEquals(2, purchases.size());
+	}
+
+	@Test
+	public void fetchByProduct_returnsThePurchasesThatContainIt() {
+		var criteria = new PurchaseCriteria()
+				.withProductId(DBReset.WILSON_BALL_ID);
+		var purchases = repo().fetch(criteria);
+		assertEquals(1, purchases.size());
+		assertEquals(DBReset.ADMIN_SECOND_PURCHASE_ID, purchases.getFirst().id());
+		assertEquals(1, repo().count(criteria));
+		assertEquals(1, repo().fetchPage(criteria, 0, 10).items().size());
+	}
+
+	@Test
+	public void fetchPage_ofNoRows_isRefused() {
+		// a page of 0 rows would be the whole table, and a negative page a negative offset
+		assertThrows(InvalidRequestException.class, () -> repo().fetchPage(new PurchaseCriteria(), 0, 0));
+		assertThrows(InvalidRequestException.class, () -> repo().fetchPage(new PurchaseCriteria(), -1, 10));
 	}
 
 	@Test
@@ -242,6 +261,29 @@ public abstract class AbstractPurchaseRepositoryTest {
 				.withUserId(DBReset.ADMIN_ID));
 		assertEquals(2, deleted);
 		assertEquals(0, repo().count(new PurchaseCriteria()));
+	}
+
+	@Test
+	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
+		var date = OffsetDateTime.parse("2020-02-03T04:05:06Z");
+		assertTrue(repo().update(new Purchase()
+				.withId(DBReset.ADMIN_FIRST_PURCHASE_ID)
+				.withBuyDate(date)));
+
+		var after = repo().fetchById(DBReset.ADMIN_FIRST_PURCHASE_ID, purchaseProjectionWithUser());
+		assertEquals(date.toInstant(), after.buyDate()
+				.toInstant());
+		assertEquals("the buyer is kept", DBReset.ADMIN_ID, after.user()
+				.id());
+	}
+
+	@Test
+	public void deleteWithEmptyCriteria_isRefused() {
+		// empty criteria translate to noCondition(): the DELETE would wipe the whole table. The guard refuses it — not
+		// a foreign key that happens to stop it
+		var refused = assertThrows(InvalidRequestException.class, () -> repo().delete(new PurchaseCriteria()));
+		assertTrue(refused.getMessage(), refused.getMessage().contains("without"));
+		assertEquals(2, repo().count(new PurchaseCriteria()));
 	}
 
 	@Test

@@ -1,11 +1,16 @@
 package br.com.wdc.store.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -19,6 +24,8 @@ import br.com.wdc.framework.domain.security.AuthenticationService.AuthResult;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.framework.domain.security.Scram;
 import br.com.wdc.store.domain.user.UserRepository;
+import br.com.wdc.store.persistence.impl.StoreDSLContext;
+import br.com.wdc.store.persistence.impl.scheme.Tables;
 import br.com.wdc.store.persistence.impl.security.AuthenticationServiceImpl;
 import br.com.wdc.store.persistence.impl.security.LoginThrottle;
 import br.com.wdc.store.persistence.impl.security.SessionEvents;
@@ -159,5 +166,49 @@ public class SessionsAcrossInstancesTest {
 
         untold.missedNotices();
         assertNull("read again from the database, where it ended", d.resolveToken(signedIn.accessToken()));
+    }
+
+    /**
+     * A refresh token replayed on another instance that holds the session and was told nothing: the database's
+     * conditional renewal is what spends the token, not the instances' copies.
+     */
+    @Test
+    public void aRefreshTokenReplayed_onAnInstanceThatWasNotTold_isSpentAlready() {
+        var c = instance(SessionEvents.NONE);
+        var d = instance(SessionEvents.NONE);
+        var signedIn = signIn(c, c);
+        assertNotNull(d.resolveToken(signedIn.accessToken()));
+
+        assertNotNull(c.refresh(signedIn.refreshToken()));
+        assertNull("renewed once, whatever d holds", d.refresh(signedIn.refreshToken()));
+    }
+
+    /** An instance that never saw the session (restarted, or routed elsewhere) renews it from the database. */
+    @Test
+    public void aSession_isRenewedByAnInstanceThatNeverHeldIt() {
+        var signedIn = signIn(a, a);
+        var fresh = instance(SessionEvents.NONE);
+        assertNotNull(fresh.refresh(signedIn.refreshToken()));
+    }
+
+    /** Each session's private key is sealed under an IV of its own: AES-GCM with an IV twice gives the key away. */
+    @Test
+    public void everySealedPrivateKey_hasAnIVOfItsOwn() {
+        signIn(a, a);
+        var renewed = a.refresh(signIn(a, a).refreshToken());
+        assertNotNull(renewed);
+        var ivs = new HashSet<String>();
+        for (var sealed : StoreDSLContext.BEAN.get()
+                .select(Tables.EN_USER_SESSION.PRIVATE_KEY)
+                .from(Tables.EN_USER_SESSION)
+                .fetch(Tables.EN_USER_SESSION.PRIVATE_KEY)) {
+            assertTrue(sealed, sealed.startsWith("v1:"));
+            var iv = Arrays.copyOf(Base64.getDecoder()
+                    .decode(sealed.substring(3)), 12);
+            assertFalse("not an all-zero IV", Arrays.equals(iv, new byte[12]));
+            assertTrue("an IV used once", ivs.add(Base64.getEncoder()
+                    .encodeToString(iv)));
+        }
+        assertTrue("several sessions sealed: " + ivs.size(), ivs.size() >= 2);
     }
 }

@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.junit.Test;
 
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
@@ -232,6 +233,29 @@ public abstract class AbstractUserRepositoryTest {
 				.withUserId(DBReset.JANE_ROE_ID));
 		assertEquals(1, deleted);
 		assertEquals(2, repo().count(new UserCriteria()));
+	}
+
+	@Test
+	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
+		var before = repo().fetchById(DBReset.JANE_ROE_ID, null);
+
+		assertTrue(repo().update(new User()
+				.withId(DBReset.JANE_ROE_ID)
+				.withName("Jane Renamed")));
+
+		var after = repo().fetchById(DBReset.JANE_ROE_ID, null);
+		assertEquals("Jane Renamed", after.name());
+		assertEquals("the user name is kept", before.userName(), after.userName());
+		assertEquals("the roles are kept", before.roles(), after.roles());
+	}
+
+	@Test
+	public void deleteWithEmptyCriteria_isRefused() {
+		// empty criteria translate to noCondition(): the DELETE would wipe the whole table. The guard refuses it — not
+		// a foreign key that happens to stop it
+		var refused = assertThrows(InvalidRequestException.class, () -> repo().delete(new UserCriteria()));
+		assertTrue(refused.getMessage(), refused.getMessage().contains("without"));
+		assertEquals(3, repo().count(new UserCriteria()));
 	}
 
 	@Test

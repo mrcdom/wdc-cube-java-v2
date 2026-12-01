@@ -35,6 +35,18 @@ public abstract class AbstractProductRepositoryTest {
 		assertNotNull(product.price());
 	}
 
+	/** No row changed is no success — in-process, and as the API's answer reads back ("success": false). */
+	@Test
+	public void update_ofAProductThatDoesNotExist_isNoSuccess() {
+		assertFalse(repo().update(new Product()
+				.withId(Long.MAX_VALUE)
+				.withName("Nobody")));
+		assertFalse(repo().update(new Product()
+				.withId(Long.MAX_VALUE)
+				.withName("Nobody"), new Product()
+						.withId(Long.MAX_VALUE)));
+	}
+
 	@Test
 	public void fetchById_nonExistent_returnsNull() {
 		var product = repo().fetchById(Long.MAX_VALUE, null);
@@ -155,6 +167,7 @@ public abstract class AbstractProductRepositoryTest {
 	@Test
 	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
 		var before = repo().fetchById(DBReset.FLASH_DRIVE_2GB_ID, null);
+		var imageBefore = repoImage(DBReset.FLASH_DRIVE_2GB_ID);
 
 		assertTrue(repo().update(new Product()
 				.withId(DBReset.FLASH_DRIVE_2GB_ID)
@@ -164,7 +177,8 @@ public abstract class AbstractProductRepositoryTest {
 		assertEquals("Renamed", after.name());
 		assertEquals("the price is kept", before.price(), after.price());
 		assertEquals("the description is kept", before.description(), after.description());
-		assertArrayEquals("the image is kept", repoImage(before.id()), repoImage(after.id()));
+		// read before the update: read twice after it, a wiped image would compare equal to itself
+		assertArrayEquals("the image is kept", imageBefore, repoImage(DBReset.FLASH_DRIVE_2GB_ID));
 	}
 
 	private byte[] repoImage(Long id) {
@@ -368,7 +382,9 @@ public abstract class AbstractProductRepositoryTest {
 			repo().delete(new ProductCriteria());
 			fail("delete without a key should be refused");
 		} catch (InvalidRequestException expected) {
-			// Local or through the API (400): the same request refused, and nothing deleted
+			// Local or through the API (400): the same request refused by the guard — not by a foreign key that
+			// happens to stop the DELETE — and nothing deleted
+			assertTrue(expected.getMessage(), expected.getMessage().contains("without the key"));
 			assertEquals(4, repo().count(new ProductCriteria()));
 		}
 	}

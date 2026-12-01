@@ -14,6 +14,7 @@ import br.com.wdc.store.domain.purchase.PurchaseRepository;
 import br.com.wdc.store.i18n.Message;
 import br.com.wdc.store.i18n.Messages;
 import br.com.wdc.store.i18n.StoreMessages;
+import br.com.wdc.store.presentation.StorageKeys;
 import br.com.wdc.store.presentation.presenter.RootKeys;
 import br.com.wdc.store.presentation.presenter.open.login.LoginKeys;
 import br.com.wdc.store.presentation.presenter.restricted.cart.calls.PurchaseCreate;
@@ -121,8 +122,8 @@ public class StoreWorkflowTest extends BasePresentationTest {
         homeView = HomeViewMock.cast(this.app.viewOf(rootView.scope.content.get()));
         cartView = CartViewMock.cast(this.app.viewOf(homeView.scope.content.get()));
         Assert.assertEquals("Invalid quantity indication", 1, (int) cartView.scope.errorCode.get());
-        cartView.scope.errorCode.set(0);
 
+        // a valid change clears the previous error by itself
         flashDrive.onModifyQuantity.run(2);
         homeView = HomeViewMock.cast(this.app.viewOf(rootView.scope.content.get()));
         cartView = CartViewMock.cast(this.app.viewOf(homeView.scope.content.get()));
@@ -157,6 +158,14 @@ public class StoreWorkflowTest extends BasePresentationTest {
         Assert.assertTrue("It must be flagged as a new receipt", receiptView.scope.notifySuccess.get());
         Assert.assertNotNull(receiptView.scope.receipt.get());
         Assert.assertEquals(2, receiptView.scope.receipt.get().items.size());
+
+        // what was bought leaves the cart: in the session, on the badge, and in what a reload would restore
+        Assert.assertTrue("the cart is empty after the purchase", this.app.getCart()
+                .getCartItems()
+                .isEmpty());
+        Assert.assertEquals(0, (int) homeView.scope.cartItemCount.get());
+        Assert.assertNull("nothing left for a reload to restore", this.app.clientSessionStore()
+                .get(StorageKeys.CART));
 
         receiptView.scope.onOpenProducts.run();
         homeView = HomeViewMock.cast(this.app.viewOf(rootView.scope.content.get()));

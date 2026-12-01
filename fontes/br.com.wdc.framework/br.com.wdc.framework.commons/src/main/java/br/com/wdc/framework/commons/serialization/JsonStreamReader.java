@@ -58,7 +58,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 		int p = ensurePeeked();
 		if (p != PEEKED_END_OBJECT) throw illegalState("END_OBJECT", p);
 		stackSize--;
-		peeked = PEEKED_NONE;
+		valueRead();
 	}
 
 	@Override
@@ -75,7 +75,26 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 		int p = ensurePeeked();
 		if (p != PEEKED_END_ARRAY) throw illegalState("END_ARRAY", p);
 		stackSize--;
+		valueRead();
+	}
+
+	/** A value was read: the next one is peeked afresh, and after the document's own value comes its end. */
+	private void valueRead() {
 		peeked = PEEKED_NONE;
+		requireEndIfTopLevel();
+	}
+
+	/**
+	 * Once the document's value is closed, nothing but whitespace may follow: {@code {"a":1} garbage} or two values
+	 * one after the other are no JSON document, whoever reads only the first of them.
+	 */
+	private void requireEndIfTopLevel() {
+		if (stackSize == 1) {
+			skipWhitespace();
+			if (pos < source.length()) {
+				throw syntaxError("Expected end of document");
+			}
+		}
 	}
 
 	@Override
@@ -122,7 +141,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			case PEEKED_NULL -> { consumeLiteral("null"); yield "null"; }
 			default -> throw illegalState("STRING", p);
 		};
-		peeked = PEEKED_NONE;
+		valueRead();
 		return result;
 	}
 
@@ -130,8 +149,8 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 	public boolean nextBoolean() {
 		int p = ensurePeeked();
 		return switch (p) {
-			case PEEKED_TRUE -> { consumeLiteral("true"); peeked = PEEKED_NONE; yield true; }
-			case PEEKED_FALSE -> { consumeLiteral("false"); peeked = PEEKED_NONE; yield false; }
+			case PEEKED_TRUE -> { consumeLiteral("true"); valueRead(); yield true; }
+			case PEEKED_FALSE -> { consumeLiteral("false"); valueRead(); yield false; }
 			default -> throw illegalState("BOOLEAN", p);
 		};
 	}
@@ -141,7 +160,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 		int p = ensurePeeked();
 		if (p != PEEKED_NULL) throw illegalState("NULL", p);
 		consumeLiteral("null");
-		peeked = PEEKED_NONE;
+		valueRead();
 		return null;
 	}
 
@@ -153,7 +172,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			case PEEKED_STRING -> readQuotedString();
 			default -> throw illegalState("NUMBER", p);
 		};
-		peeked = PEEKED_NONE;
+		valueRead();
 		return Double.parseDouble(raw);
 	}
 
@@ -165,7 +184,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			case PEEKED_STRING -> readQuotedString();
 			default -> throw illegalState("NUMBER", p);
 		};
-		peeked = PEEKED_NONE;
+		valueRead();
 		try {
 			return Long.parseLong(raw);
 		} catch (NumberFormatException e) {
@@ -184,7 +203,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			case PEEKED_STRING -> readQuotedString();
 			default -> throw illegalState("NUMBER", p);
 		};
-		peeked = PEEKED_NONE;
+		valueRead();
 		try {
 			return Integer.parseInt(raw);
 		} catch (NumberFormatException e) {
@@ -200,7 +219,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 		int p = ensurePeeked();
 		if (p == PEEKED_NULL) {
 			consumeLiteral("null");
-			peeked = PEEKED_NONE;
+			valueRead();
 			return null;
 		}
 		String raw = switch (p) {
@@ -208,7 +227,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			case PEEKED_STRING -> readQuotedString();
 			default -> throw illegalState("NUMBER", p);
 		};
-		peeked = PEEKED_NONE;
+		valueRead();
 		if (raw.indexOf('.') >= 0 || raw.indexOf('e') >= 0 || raw.indexOf('E') >= 0) {
 			return Double.parseDouble(raw);
 		}
@@ -265,6 +284,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 			}
 			peeked = PEEKED_NONE;
 		} while (depth > 0);
+		requireEndIfTopLevel();
 	}
 
 	// ── State machine ──

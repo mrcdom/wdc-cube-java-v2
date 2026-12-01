@@ -38,10 +38,21 @@ public class PurchaseItemCodec implements ModelCodec<PurchaseItem, PurchaseItemC
 			out.name("product");
 			PRODUCT_CODEC.writeEntity(out, entity.product(), graph);
 		}
-		if (entity.purchase() != null && entity.purchase().id() != null) {
-			out.name("purchaseId").value(entity.purchase().id());
+		var purchase = entity.purchase();
+		if (purchase != null) {
+			if (carriesMoreThanItsKey(purchase) && !graph.isSeen(purchase)) {
+				// a read that asked for the purchase's fields gets them; inside its own purchase, the key is enough
+				out.name("purchase");
+				new PurchaseCodec().writeEntity(out, purchase, graph);
+			} else if (purchase.id() != null) {
+				out.name("purchaseId").value(purchase.id());
+			}
 		}
 		out.endObject();
+	}
+
+	private static boolean carriesMoreThanItsKey(Purchase purchase) {
+		return purchase.buyDate() != null || purchase.user() != null || purchase.items() != null;
 	}
 
 	@Override

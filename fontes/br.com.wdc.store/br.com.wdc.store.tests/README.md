@@ -97,6 +97,10 @@ What a network and a database lose, injected where the code under test cannot te
 - `DatabaseFaultProperties` and `RemoteDatabaseFaultProperties` — writes in-process and through the REST API with `FaultyDataSource` failing one JDBC operation (getting a connection, switching autocommit, preparing, running, committing, rolling back): the same agreement between outcome and data, a `requiresNew` block standing on its own, and no connection left borrowed, no transaction left bound to the thread or open on the server;
 - `RemoteChannelFaultProperties` — a signed-in user opens a product, adds it to the cart and buys it over the remote channel while the connection drops right after a step is sent, at once or a moment later; the client reconnects to the same session and sends the step again, with the same request id, as the browser does. Each step takes effect once (one purchase, with the quantity asked), each step's view comes, and the host logs no error.
 
+### Mutation testing (`mutation.sh`)
+
+Not part of the build: what the tests would not notice. `./mutation.sh` runs PIT with the tests of this module and of each framework and store module, mutating the classes every one of those modules compiled (the Maven plugin's cross-module support stops at a groupId); `./mutation.sh 'br.com.wdc.framework.jooq.*'` narrows it to a few. It needs a `mvn install` of `fontes/` first, takes about ten minutes for everything, and writes `target/pit-reports/index.html` and `mutations.csv`. Generated code (the jOOQ schema, the UI texts, the design tokens) and the randomized properties (`*Properties`, whose samples would kill a mutant one run and not the next) stay out. A surviving mutant is either a test to write, a defect, or a change nobody can observe — the last kind is most of them.
+
 ### Call tests (`StoreCallTest`)
 
 They directly exercise the presentation calls (`CredentialsCheck`, `ProductQuery`, `ReceiptQuery`, `PurchasesPageQuery`, a `ResourceCreate` that fails and rolls back) and the domain repositories over an in-memory H2 database populated with seed data (`DBReset`).

@@ -13,12 +13,15 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.ExternalResource;
+import org.junit.rules.RuleChain;
 
 import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
@@ -28,6 +31,7 @@ import br.com.wdc.framework.domain.security.AuthenticationService;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.framework.domain.security.Scram;
 import br.com.wdc.framework.domain.security.ScramVerifier;
+import br.com.wdc.store.domain.StoreConfig;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCodec;
 import br.com.wdc.store.domain.user.UserCriteria;
@@ -36,6 +40,8 @@ import br.com.wdc.store.persistence.client.AuthJson;
 import br.com.wdc.store.persistence.client.HttpUserRepository;
 import br.com.wdc.store.persistence.client.OkHttpTransport;
 import br.com.wdc.store.persistence.client.RestAuthClient;
+import br.com.wdc.store.persistence.impl.StoreDSLContext;
+import br.com.wdc.store.persistence.impl.scheme.Tables;
 import br.com.wdc.store.scripts.sgbd.DBReset;
 import br.com.wdc.store.test.util.ResetDatabaseRule;
 import br.com.wdc.store.test.util.RestSession;
@@ -48,8 +54,30 @@ import br.com.wdc.store.test.util.TestEnvironment;
  */
 public class LoginSecurityRestTest {
 
-    @ClassRule
+    /**
+     * The limit per address goes off for this class, before its server reads it: the waits here are the per-account
+     * ones, and their many sign-ins would otherwise stop at the address's (AuthRateLimitTest has that one).
+     */
+    private static final ExternalResource NO_ADDRESS_LIMIT = new ExternalResource() {
+        private int before;
+
+        @Override
+        protected void before() {
+            before = StoreConfig.getAuthRequestsPerMinute();
+            StoreConfig.Internals.setAuthRequestsPerMinute(0);
+        }
+
+        @Override
+        protected void after() {
+            StoreConfig.Internals.setAuthRequestsPerMinute(before);
+        }
+    };
+
     public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.REST).withSecurity();
+
+    @ClassRule
+    public static RuleChain classRules = RuleChain.outerRule(NO_ADDRESS_LIMIT)
+            .around(env);
 
     @Rule
     public ExternalResource resetDb = new ResetDatabaseRule(env);
@@ -102,10 +130,34 @@ public class LoginSecurityRestTest {
         assertEquals("used once", 401,
                 post("/api/auth/login", AuthJson.loginRequest("jdoe", proof, challenge.nonce())).statusCode());
 
+        // A proof jdoe's verifier accepts (jdoe's salt and iterations), on a nonce issued for jroe: only the nonce is
+        // wrong, and it alone must refuse the sign-in
+        var forJdoe = challenge("jdoe");
         var forJroe = challenge("jroe");
-        var jdoesProof = scram.respond("jdoe", "jdoe", forJroe).proof();
+        var onJroesNonce = new AuthenticationService.ChallengeResult(forJroe.nonce(), forJdoe.salt(),
+                forJdoe.iterations(), forJroe.expiresAt());
+        var validProof = scram.respond("jdoe", "jdoe", onJroesNonce).proof();
         assertEquals("someone else's nonce", 401,
-                post("/api/auth/login", AuthJson.loginRequest("jdoe", jdoesProof, forJroe.nonce())).statusCode());
+                post("/api/auth/login", AuthJson.loginRequest("jdoe", validProof, forJroe.nonce())).statusCode());
+        // and jdoe's own nonce, unused by that attempt, still signs in
+        var ownProof = scram.respond("jdoe", "jdoe", forJdoe).proof();
+        assertEquals(200, post("/api/auth/login", AuthJson.loginRequest("jdoe", ownProof, forJdoe.nonce()))
+                .statusCode());
+    }
+
+    @Test
+    public void anExpiredNonce_isRefused_evenWithTheRightProof() throws Exception {
+        var challenge = challenge("jdoe");
+        // the nonce store keeps UTC
+        StoreDSLContext.BEAN.get()
+                .update(Tables.EN_AUTH_NONCE)
+                .set(Tables.EN_AUTH_NONCE.EXPIRES_AT, LocalDateTime.now(ZoneOffset.UTC)
+                        .minusMinutes(1))
+                .where(Tables.EN_AUTH_NONCE.NONCE.eq(challenge.nonce()))
+                .execute();
+        var proof = scram.respond("jdoe", "jdoe", challenge).proof();
+        assertEquals(401, post("/api/auth/login", AuthJson.loginRequest("jdoe", proof, challenge.nonce()))
+                .statusCode());
     }
 
     @Test
@@ -114,6 +166,18 @@ public class LoginSecurityRestTest {
         var e = assertThrows(BusinessException.class, () -> auth.login("jdoe", "not-jdoe"));
         assertTrue(e.getMessage(), e.getMessage().contains("401"));
         assertFalse(auth.isAuthenticated());
+    }
+
+    /** A sign-in that succeeds starts the count again: a later mistake is a first one, not the sixth. */
+    @Test
+    public void aSuccessfulSignIn_clearsTheFailures() {
+        for (int i = 0; i < 5; i++) {
+            assertEquals(401, login("jroe", "wrong").statusCode());
+        }
+        assertEquals(200, login("jroe", "jroe").statusCode());
+
+        assertEquals(401, login("jroe", "wrong").statusCode());
+        assertEquals("one mistake after a success makes no wait", 200, login("jroe", "jroe").statusCode());
     }
 
     @Test
@@ -134,6 +198,7 @@ public class LoginSecurityRestTest {
         var auth = new RestAuthClient(new OkHttpTransport(env.baseUrl()));
         var e = assertThrows(TooManyRequestsException.class, () -> auth.login("jroe", "jroe"));
         assertNotNull(e.retryAfterSeconds());
+        assertTrue("a wait to tell: " + e.retryAfterSeconds(), e.retryAfterSeconds() > 0);
 
         // another account is not affected
         assertNotNull(RestSession.signIn(env, "jdoe").auth().accessToken());
