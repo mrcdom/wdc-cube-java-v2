@@ -2,6 +2,7 @@ package br.com.wdc.store.view.remote.shell.cn1;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +64,11 @@ public class StoreCn1RemoteApp extends Lifecycle {
     private boolean wasExpanded;
     /** The host alert being shown: a browser push while it is open does not show it again. */
     private int shownAlertId;
+    /**
+     * The host alert dismissed whose clearing has not come yet: pushes that still carry it (a reconnection resends
+     * every scope) do not show it again; a push with no alert ({@code alertId == 0}) ends the wait.
+     */
+    private int dismissedAlertId;
     private boolean wasPortrait;
 
     /**
@@ -192,13 +198,25 @@ public class StoreCn1RemoteApp extends Lifecycle {
     }
 
     /**
-     * Receives a server push (on the EDT): discards released views, mounts the root if it changed and
-     * marks the view of each received scope <b>dirty</b> — mirrors the SWT shell's {@code applyResponse}.
-     * The actual render is done by the coalesced {@link #flush()}.
+     * Receives a server push (on the EDT): lets go of the views the server released and, when the push brings the
+     * snapshot of the live ones ({@code active}), of every view out of it — but never of a mounted view nor the
+     * browser's (spec §12). Then mounts the root if it changed and marks the view of each received scope
+     * <b>dirty</b> — mirrors the SWT shell's {@code applyResponse}. The actual render is done by the coalesced
+     * {@link #flush()}.
      */
-    private void onPush(List<String> received, List<String> released) {
+    private void onPush(List<String> received, List<String> released, List<String> active) {
         for (String vsid : released) {
-            evict(vsid);
+            release(vsid);
+        }
+        if (active != null) {
+            Set<String> live = new HashSet<>(active);
+            Set<String> known = new HashSet<>(session.allScopes().keySet());
+            known.addAll(views.keySet());
+            for (String vsid : known) {
+                if (!live.contains(vsid)) {
+                    release(vsid);
+                }
+            }
         }
         mountRootIfChanged();
         showHostAlert();
@@ -211,13 +229,29 @@ public class StoreCn1RemoteApp extends Lifecycle {
         requestFlush();
     }
 
-    /** Discards a view released by the server: removes it from the cache and dirty set and unmounts it (avoids leaks). */
+    /** Lets go of a view the server no longer has, with its scope, unless it is mounted or is the browser's. */
+    private void release(String vsid) {
+        if (BridgeSession.BROWSER_VSID.equals(vsid) || isMounted(views.get(vsid))) {
+            return;
+        }
+        evict(vsid);
+        session.forget(vsid);
+    }
+
+    /** Whether the view's element is in the form's tree (on screen). */
+    private boolean isMounted(AbstractCn1View v) {
+        Container el = v != null ? v.peekElement() : null;
+        return el != null && el.getComponentForm() != null;
+    }
+
+    /** Discards a view: removes it from the cache and dirty set, unmounts it and disposes of it (avoids leaks). */
     private void evict(String vsid) {
         AbstractCn1View v = views.remove(vsid);
         if (v == null) {
             return;
         }
         dirty.remove(v);
+        v.dispose();
         com.codename1.ui.Container el = v.peekElement();
         if (el != null && el.getParent() != null) {
             el.getParent().removeComponent(el);
@@ -244,8 +278,11 @@ public class StoreCn1RemoteApp extends Lifecycle {
     private void showHostAlert() {
         Map<String, Object> browser = session.scope(BridgeSession.BROWSER_VSID);
         final int alertId = browser != null ? Json.intOf(browser, "alertId") : 0;
-        if (alertId == 0 || alertId == shownAlertId) {
-            shownAlertId = alertId;
+        if (alertId == 0) {
+            dismissedAlertId = 0; // the host cleared it: the same alert again is a new one
+            return;
+        }
+        if (alertId == shownAlertId || alertId == dismissedAlertId) {
             return;
         }
         shownAlertId = alertId;
@@ -268,7 +305,10 @@ public class StoreCn1RemoteApp extends Lifecycle {
         CN.callSerially(() -> {
             Dialog.show(Texts.text(StoreMessages.ALERT_TITLE), message,
                     Texts.text(StoreMessages.ALERT_OK), null);
-            shownAlertId = 0;
+            dismissedAlertId = alertId;
+            if (shownAlertId == alertId) {
+                shownAlertId = 0;
+            }
             session.submit(BridgeSession.BROWSER_VSID, 1, new HashMap<String, Object>());
         });
     }

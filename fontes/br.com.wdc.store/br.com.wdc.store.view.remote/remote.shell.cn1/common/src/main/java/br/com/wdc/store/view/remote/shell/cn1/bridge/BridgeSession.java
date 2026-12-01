@@ -1,5 +1,7 @@
 package br.com.wdc.store.view.remote.shell.cn1.bridge;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -12,6 +14,7 @@ import com.codename1.io.JSONParser;
 import com.codename1.io.NetworkManager;
 import com.codename1.io.Preferences;
 import com.codename1.io.WebSocket;
+import com.codename1.io.WebSocketState;
 import com.codename1.ui.CN;
 
 /**
@@ -19,7 +22,14 @@ import com.codename1.ui.CN;
  *
  * <p>
  * The presenters run on the server (remote.host); here we only keep the map of received scopes
- * (vsid -> fields) and re-render the current screen on each push. Single-threaded like the other shells.
+ * (vsid -> fields) and re-render the current screen on each push.
+ * </p>
+ *
+ * <p>
+ * Threads: the WebSocket's callbacks and the reconnection timer run on background threads; what the shell reads
+ * (the scope map, the client storage, the saved address, the messages that wait) changes only on the EDT. A server
+ * message is parsed where it arrives, then applied and handed to the shell ({@link Listener#onPush}) in one EDT
+ * task.
  * </p>
  *
  * <p>
@@ -39,8 +49,8 @@ import com.codename1.ui.CN;
  *
  * <p>
  * Once the handshake is done, the keep-alive ({@code {"ping":true}}) goes every {@link #PING_INTERVAL_MS}: the server
- * extends the session's life and answers with the views it released ({@code releasedViews}), which the push
- * discards.
+ * extends the session's life and answers with the views it released ({@code releasedViews}) and, now and then, the
+ * snapshot of every live one ({@code activeViews}), which the shell reconciles with the views it has mounted.
  * </p>
  */
 public final class BridgeSession {
@@ -53,6 +63,9 @@ public final class BridgeSession {
 
     /** How often the keep-alive goes to the server. */
     private static final long PING_INTERVAL_MS = 15000L;
+
+    /** Connection and response timeout of {@code /api/session/init}. */
+    private static final int SESSION_INIT_TIMEOUT_MS = 10000;
 
     /** The version of the remote protocol this client speaks. */
     public static final int PROTOCOL = 1;
@@ -73,12 +86,14 @@ public final class BridgeSession {
     }
 
     /**
-     * Push notification — on the EDT, with the vsids of the views <b>received</b> (dirty on the server) and
-     * <b>released</b> in this push. Each push passes its own lists (no shared state),
-     * so bursts of pushes do not overwrite each other.
+     * Push notification — on the EDT, with the vsids of the views <b>received</b> (dirty on the server),
+     * <b>released</b> in this push, and the server's snapshot of every <b>active</b> view ({@code null} when the
+     * message has none). The scopes of the released views and of those out of the snapshot are still in the map: the
+     * shell drops ({@link #forget}) those it does not have mounted (spec §12). Each push passes its own lists (no
+     * shared state), so bursts of pushes do not overwrite each other.
      */
     public interface Listener {
-        void onPush(List<String> received, List<String> released);
+        void onPush(List<String> received, List<String> released, List<String> active);
     }
 
     private final String base;     // e.g.: http://localhost:8080
@@ -93,14 +108,16 @@ public final class BridgeSession {
 
     private final Map<String, Map<String, Object>> scopes = new HashMap<>();
     private final Cn1ClientStorage clientStorage = new Cn1ClientStorage();
-    private WebSocket ws;
-    private String appId;
+    /** The current connection; {@code null} between a drop and the next attempt. */
+    private volatile WebSocket ws;
+    private volatile String appId;
     /** This connection's key agreement, until the host answers it. */
     private Cn1Crypto.Handshake handshake;
     /** The connection key; {@code null} until the handshake is answered. */
     private volatile Cn1Crypto crypto;
     /** Whether the bootstrap message went out (EDT): until then, submitted messages wait in {@link #pending}. */
     private volatile boolean ready;
+    /** Messages that wait for a connection (EDT): submitted before the bootstrap message, or whose send failed. */
     private final List<Map<String, Object>> pending = new ArrayList<>();
     private volatile boolean outdated;
     private String uri = "";
@@ -126,11 +143,16 @@ public final class BridgeSession {
         ConnectionRequest req = new ConnectionRequest();
         req.setUrl(base + "/api/session/init");
         req.setPost(false);
+        // A failure goes to the caller (the splash with its retry, or the reconnection's backoff), not to CN1's dialog
+        req.setFailSilently(true);
+        req.setReadResponseForErrors(true);
+        req.setTimeout(SESSION_INIT_TIMEOUT_MS);
+        req.setReadTimeout(SESSION_INIT_TIMEOUT_MS);
         NetworkManager.getInstance().addToQueueAndWait(req);
 
         byte[] data = req.getResponseData();
-        if (data == null) {
-            throw new RuntimeException("session/init without body (HTTP " + req.getResponseCode() + ")");
+        if (req.getResponseCode() != 200 || data == null) {
+            throw new RuntimeException("session/init failed (HTTP " + req.getResponseCode() + ")");
         }
         Map<String, Object> init = parse(new String(data));
         String id = str(init.get("appId"));
@@ -184,8 +206,8 @@ public final class BridgeSession {
         if (outdated || retry != null) {
             return;
         }
+        ready = false; // first: from here on, what is submitted waits for the next connection
         ws = null;
-        ready = false;
         crypto = null;
         attempts++;
         final int attempt = attempts;
@@ -201,7 +223,8 @@ public final class BridgeSession {
                 try {
                     if (newSession) {
                         appId = newSessionId();
-                        CN.callSerially(() -> {
+                        // The old session's scopes go before the new connection opens, so none of its pushes is wiped
+                        CN.callSeriallyAndWait(() -> {
                             scopes.clear();
                             connectionListener.onSessionReplaced();
                         });
@@ -243,29 +266,31 @@ public final class BridgeSession {
             return;
         }
         Object serverKey = answer.get("serverKey");
+        final Cn1Crypto agreed;
         try {
             if (!(serverKey instanceof String) || handshake == null) {
                 throw new IllegalArgumentException("not a handshake answer");
             }
-            crypto = handshake.agree((String) serverKey, appId);
+            agreed = handshake.agree((String) serverKey, appId);
         } catch (Exception e) {
             w.close();
             return;
         } finally {
             handshake = null;
         }
+        crypto = agreed;
         attempts = 0;
         CN.callSerially(() -> {
-            if (outdated) {
+            if (outdated || ws != w) {
+                return; // the connection dropped meanwhile: the next one does its own handshake
+            }
+            if (!trySend(w, bootstrapMessage(agreed))) {
                 return;
             }
-            ws = w;
-            w.send(bootstrapMessage());
             ready = true;
-            for (Map<String, Object> m : pending) {
-                w.send(JSONParser.mapToJson(cipherSecrets(m)));
+            while (!pending.isEmpty() && trySend(w, pending.get(0), agreed)) {
+                pending.remove(0);
             }
-            pending.clear();
             startPinging();
         });
     }
@@ -298,8 +323,8 @@ public final class BridgeSession {
             @Override
             public void run() {
                 CN.callSerially(() -> {
-                    if (ws != null && ready && !outdated) {
-                        ws.send("{\"ping\":true}");
+                    if (ready && !outdated) {
+                        trySend(ws, "{\"ping\":true}");
                     }
                 });
             }
@@ -317,10 +342,10 @@ public final class BridgeSession {
      * The bootstrap message, the first after the handshake: the client storage (ciphered with the connection key)
      * for the server to populate the scopes.
      */
-    private String bootstrapMessage() {
+    private String bootstrapMessage(Cn1Crypto key) {
         Map<String, Object> boot = new HashMap<>();
         boot.put("event", new ArrayList<>());
-        Map<String, Object> storage = clientStorage.bootstrap(crypto);
+        Map<String, Object> storage = clientStorage.bootstrap(key);
         if (!storage.isEmpty()) {
             boot.put("storage", storage);
         }
@@ -334,46 +359,67 @@ public final class BridgeSession {
         return JSONParser.mapToJson(boot);
     }
 
+    /**
+     * A server message (on the WebSocket's thread): parsed here, then applied on the EDT — the scopes, the address and
+     * the storage delta — in the same task that hands it to the shell.
+     */
     private void handleMessage(String msg) {
+        final Map<String, Object> resp;
         try {
-            Map<String, Object> resp = parse(msg);
-            Object u = resp.get("uri");
-            if (u != null) {
-                uri = u.toString();
-                persistIntent(uri);
-            }
-            List<String> received = new ArrayList<>();
-            Object scopesObj = resp.get("scopes");
-            if (scopesObj instanceof List) {
-                for (Object o : (List<?>) scopesObj) {
-                    if (o instanceof Map) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> scope = (Map<String, Object>) o;
-                        Object id = scope.get("#");
-                        if (id != null) {
-                            scopes.put(id.toString(), scope);
-                            received.add(id.toString());
-                        }
+            resp = parse(msg);
+        } catch (RuntimeException malformed) {
+            return; // malformed message — ignored; the previous scopes remain
+        }
+        final Cn1Crypto key = crypto;
+        CN.callSerially(() -> applyMessage(resp, key));
+    }
+
+    /** Applies a server message on the EDT and notifies the shell; {@code key} deciphers its storage delta. */
+    private void applyMessage(Map<String, Object> resp, Cn1Crypto key) {
+        Object u = resp.get("uri");
+        if (u != null) {
+            uri = u.toString();
+            persistIntent(uri);
+        }
+        List<String> received = new ArrayList<>();
+        Object scopesObj = resp.get("scopes");
+        if (scopesObj instanceof List) {
+            for (Object o : (List<?>) scopesObj) {
+                if (o instanceof Map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> scope = (Map<String, Object>) o;
+                    Object id = scope.get("#");
+                    if (id != null) {
+                        scopes.put(id.toString(), scope);
+                        received.add(id.toString());
                     }
                 }
             }
+        }
+        List<String> released = vsids(resp.get("releasedViews"));
+        List<String> active = resp.get("activeViews") instanceof List ? vsids(resp.get("activeViews")) : null;
+        if (key != null) {
+            applyStorageDelta(resp.get("storage"), key, clientStorage);
+        }
+        listener.onPush(received, released, active);
+    }
 
-            List<String> released = new ArrayList<>();
-            Object releasedObj = resp.get("releasedViews");
-            if (releasedObj instanceof List) {
-                for (Object o : (List<?>) releasedObj) {
-                    if (o != null) {
-                        String id = o.toString();
-                        scopes.remove(id);
-                        released.add(id);
-                    }
+    private static List<String> vsids(Object listObj) {
+        List<String> out = new ArrayList<>();
+        if (listObj instanceof List) {
+            for (Object o : (List<?>) listObj) {
+                if (o != null) {
+                    out.add(o.toString());
                 }
             }
+        }
+        return out;
+    }
 
-            applyStorageDelta(resp.get("storage"));
-            CN.callSerially(() -> listener.onPush(received, released));
-        } catch (Exception ignore) {
-            // malformed message — ignored; the previous scopes remain
+    /** Drops the scope of a view the shell let go of (EDT); the browser's scope stays. */
+    public void forget(String vsid) {
+        if (vsid != null && !BROWSER_VSID.equals(vsid)) {
+            scopes.remove(vsid);
         }
     }
 
@@ -385,19 +431,24 @@ public final class BridgeSession {
         Preferences.set(INTENT_PREF, u);
     }
 
-    /** Applies the server's storage deltas: deciphers the values and stores them (or removes if {@code null}). */
-    private void applyStorageDelta(Object storageObj) {
+    /**
+     * Applies the server's storage deltas: deciphers the values with the connection key and stores them, or removes
+     * the key when the value is {@code null} or empty (spec §14).
+     */
+    static void applyStorageDelta(Object storageObj, Cn1Crypto key, Cn1ClientStorage clientStorage) {
         if (!(storageObj instanceof Map)) {
             return;
         }
         @SuppressWarnings("unchecked")
         Map<String, Object> delta = (Map<String, Object>) storageObj;
-        applyStorageScope(Cn1ClientStorage.SESSION, delta.get(Cn1ClientStorage.SESSION));
-        applyStorageScope(Cn1ClientStorage.PERSISTENT, delta.get(Cn1ClientStorage.PERSISTENT));
-        applyStorageScope(Cn1ClientStorage.PERSISTENT_SECURE, delta.get(Cn1ClientStorage.PERSISTENT_SECURE));
+        applyStorageScope(Cn1ClientStorage.SESSION, delta.get(Cn1ClientStorage.SESSION), key, clientStorage);
+        applyStorageScope(Cn1ClientStorage.PERSISTENT, delta.get(Cn1ClientStorage.PERSISTENT), key, clientStorage);
+        applyStorageScope(Cn1ClientStorage.PERSISTENT_SECURE, delta.get(Cn1ClientStorage.PERSISTENT_SECURE), key,
+                clientStorage);
     }
 
-    private void applyStorageScope(String storageScope, Object entriesObj) {
+    private static void applyStorageScope(String storageScope, Object entriesObj, Cn1Crypto key,
+            Cn1ClientStorage clientStorage) {
         if (!(entriesObj instanceof Map)) {
             return;
         }
@@ -406,7 +457,7 @@ public final class BridgeSession {
         for (Map.Entry<String, Object> e : m.entrySet()) {
             Object v = e.getValue();
             if (v instanceof String && !((String) v).isEmpty()) {
-                String plain = crypto.decipher((String) v);
+                String plain = key.decipher((String) v);
                 if (plain != null) {
                     clientStorage.apply(storageScope, e.getKey(), plain);
                 }
@@ -460,19 +511,9 @@ public final class BridgeSession {
     }
 
     /**
-     * Ciphers a sensitive value (e.g.: password) with the connection key, to send to the server.
-     *
-     * @throws IllegalStateException before the handshake is answered (no view is drawn before it)
+     * Submits an event to the server (on the EDT); while there is no connection to send it on (before the bootstrap
+     * message, or once the connection dropped), it waits.
      */
-    public String cipher(String plaintext) {
-        Cn1Crypto c = crypto;
-        if (c == null) {
-            throw new IllegalStateException("No connection key: the handshake is not done");
-        }
-        return c.encipher(plaintext);
-    }
-
-    /** Submits an event to the server (on the EDT); before the bootstrap message went out, it waits. */
     public void submit(String vsid, int eventCode, Map<String, Object> form) {
         if (outdated) {
             return;
@@ -484,11 +525,33 @@ public final class BridgeSession {
         ev.add(vsid + ":" + eventCode);
         msg.put("event", ev);
         msg.put(vsid, form != null ? form : new HashMap<>());
-        if (!ready) {
-            pending.add(msg);
-            return;
+        if (!ready || !trySend(ws, msg, crypto)) {
+            pending.add(msg); // goes out on the next connection, after its bootstrap message
         }
-        ws.send(JSONParser.mapToJson(cipherSecrets(msg)));
+    }
+
+    /** Sends a message on {@code w}, its secrets ciphered with {@code key}; {@code false} when it did not go out. */
+    private static boolean trySend(WebSocket w, Map<String, Object> msg, Cn1Crypto key) {
+        if (key == null) {
+            return false;
+        }
+        return trySend(w, JSONParser.mapToJson(cipherSecrets(msg, key)));
+    }
+
+    /**
+     * Sends a text on {@code w} when it is open; {@code false} when it did not go out (no connection, or it closed
+     * meanwhile: {@code WebSocket.send} throws when the connection is not open).
+     */
+    private static boolean trySend(WebSocket w, String text) {
+        if (w == null || w.getReadyState() != WebSocketState.OPEN) {
+            return false;
+        }
+        try {
+            w.send(text);
+            return true;
+        } catch (IllegalStateException closed) {
+            return false;
+        }
     }
 
     /**
@@ -496,14 +559,14 @@ public final class BridgeSession {
      * on — the current one, which the message waited for if it was submitted while the connection was down.
      */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> cipherSecrets(Map<String, Object> msg) {
+    private static Map<String, Object> cipherSecrets(Map<String, Object> msg, Cn1Crypto key) {
         Map<String, Object> out = new HashMap<>(msg);
         for (Map.Entry<String, Object> entry : msg.entrySet()) {
             if (entry.getValue() instanceof Map) {
                 Map<String, Object> form = new HashMap<>((Map<String, Object>) entry.getValue());
                 for (Map.Entry<String, Object> field : form.entrySet()) {
                     if (field.getValue() instanceof SecretValue) {
-                        field.setValue(cipher(((SecretValue) field.getValue()).text));
+                        field.setValue(key.encipher(((SecretValue) field.getValue()).text));
                     }
                 }
                 out.put(entry.getKey(), form);
@@ -514,12 +577,22 @@ public final class BridgeSession {
 
     // -- util --
 
-    private static Map<String, Object> parse(String json) {
+    /**
+     * Parses a JSON object keeping its {@code null} values: a {@code null} in a storage delta removes the key (spec
+     * §14), and Codename One's parser drops them unless asked to keep them.
+     */
+    static Map<String, Object> parse(String json) {
         try {
-            return JSONParser.parseJSON(json);
+            JSONParser parser = new JSONParser();
+            parser.setIncludeNullsInstance(true);
+            Map<String, Object> parsed = parser.parseJSON(new InputStreamReader(
+                    new ByteArrayInputStream(json.getBytes("UTF-8")), "UTF-8"));
+            if (parsed == null) {
+                throw new IllegalArgumentException("Not a JSON object");
+            }
+            return parsed;
         } catch (Exception e) {
-            throw new RuntimeException("Invalid JSON"
-, e);
+            throw new RuntimeException("Invalid JSON", e);
         }
     }
 

@@ -28,6 +28,10 @@ rendering layer changes.
   Storage values and the password travel as `Base64(IV ‖ AES-256-GCM ciphertext ‖ tag)`, a random
   12-byte IV per value. A refusal (`{"error":"unsupported-protocol"}` / close `4002`) shows "out of
   date" on the splash, without retry or reconnection.
+- **Client storage** (`bridge/Cn1ClientStorage`): `session` in memory, `persistent` in `Preferences`,
+  `persistent-secure` (the auto-login token) in `Preferences` too, each value ciphered at rest with AES-256-GCM under
+  a random key of the installation, kept in a `Storage` entry of its own; a value that does not decipher reads as
+  absent. A `null` in the server's storage delta removes the key.
 - **Reconnection** (`BridgeSession`): a connection that drops is opened again after
   `min(2000·n, 120000)` ms for the n-th attempt in a row, on the same session (the host resends every
   scope); the splash says "Reconnecting" meanwhile. A close `4001` (the host no longer accepts the
@@ -216,7 +220,9 @@ Entry class: `StoreCn1RemoteApp` (extends `com.codename1.system.Lifecycle`);
 `common/src/test/java/…/bridge` has JUnit 5 tests that check `P256` and `Cn1Crypto` against the
 JVM's own cryptography (JCA): ECDH both ways, SPKI read by each side, invalid points refused, HKDF on
 RFC 5869 test case 1, AES-GCM values deciphered across. `Cn1CryptoTest` installs the JavaSE port
-headless (no simulator) for `Cipher`, `SecureRandom` and `Base64`.
+headless (no simulator) for `Cipher`, `SecureRandom` and `Base64`. `Cn1ClientStorageTest` checks the storage on an
+in-memory backing: `persistent-secure` ciphered at rest and read back, a tampered value or another key read as
+absent, and a `null` in the server's storage delta removing the key.
 
 They run with `./mvnw test -pl common,javase`, from the `javase` module, which mounts
 `common/src/test/java`: next to Codename One's own provider (which runs only `com.codename1.testing.UnitTest`
