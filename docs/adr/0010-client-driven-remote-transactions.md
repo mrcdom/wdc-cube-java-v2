@@ -1,7 +1,7 @@
 # 0010. Client-driven remote transactions over REST
 
 - **Date:** 2026-06-19 (begin/commit/rollback over REST); 2026-06-23 (atomicity guard and lifecycle hardening)
-- **Status:** Accepted; the owner rule is superseded by [0031](0031-remote-transaction-owned-by-user-and-client.md), and the `begin` (the server naming the transaction) by [0032](0032-a-call-is-carried-out-once.md)
+- **Status:** Accepted; the owner rule is superseded by [0031](0031-remote-transaction-owned-by-user-and-client.md), the `begin` (the server naming the transaction) by [0032](0032-a-call-is-carried-out-once.md), and the lifecycle limits by [0033](0033-one-remote-transaction-per-user-at-a-time.md)
 
 ## Context
 

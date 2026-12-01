@@ -207,8 +207,19 @@ public class TestEnvironment extends ExternalResource {
         } else {
             // Remote transaction coordinator: the test REST server is a composition root of its own
             // (it does not go through BusinessContext), so it wires the coordinator here, as the backend does.
-            RemoteTransactions.COORDINATOR.set(new RemoteTransactionCoordinatorImpl(() -> used));
+            var coordinator = new RemoteTransactionCoordinatorImpl(() -> used);
+            RemoteTransactions.COORDINATOR.set(coordinator);
             cleanUp.push(() -> RemoteTransactions.COORDINATOR.set(null));
+            // and sweeps what clients abandon, as the backend does
+            var sweeper = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform()
+                    .daemon()
+                    .name("remote-tx-sweep")
+                    .factory());
+            var reaper = coordinator.startReaper(sweeper);
+            cleanUp.push(() -> {
+                reaper.close();
+                sweeper.shutdownNow();
+            });
 
             javalin = Javalin.create(config -> {
                 config.http.maxRequestSize = 10_000_000L;

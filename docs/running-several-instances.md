@@ -24,6 +24,7 @@ The demo runs two instances behind nginx in the compose setup of [`br.com.wdc.st
 | A **remote transaction** of the REST API, which holds a database connection | `RemoteTransactionCoordinatorImpl` | The calls that carry its `X-Tx-Id` get 410: the transaction is unknown there | The client, `X-Client-Id` (sent on every call, from the `begin` on) |
 | A **copy of a user session**, read once | `AccessContextCache` | It works: the instance reads the session from the database once, and holds it. A session renewed or ended on one instance is dropped by the others as soon as the **mesh** tells them; without the mesh, a copy already held stays valid until its access token expires (30 minutes) | — |
 | **Limits per address**: `/api/auth` requests per address and minute | `AuthRateLimit` | Each instance counts its own: the effective limit is the configured one times the number of instances. That is on purpose: it guards against load, and counting every request in the database would cost a write each; the proxy is the place for it (below). Guessing one account's password is slowed down per account, in the database, however many instances there are | — |
+| **A user's turn** for remote transactions: one at a time, the other begins waiting | `RemoteTransactionCoordinatorImpl` | Each instance counts its own: a user that reaches N instances can hold N transactions. Each instance's global cap still holds, and a client stays on one instance for its transaction anyway | — |
 | The **product images** already served | `ProductImageCache` (filled by `ProductRepositoryImpl`) | With the mesh, every instance drops an image when it changes. Without it, only the instance that saved it does; another can keep serving the old one | — |
 
 ## The mesh between instances
@@ -51,7 +52,7 @@ Two rules cover the table:
 
 Each instance answers `GET /health/ready` with 503 when its database does not answer: point the load balancer's health check there. nginx open source has no active checks and never calls it: it takes an instance out only after connection errors, or the statuses listed in `proxy_next_upstream`.
 
-The compose setup in [`br.com.wdc.store.docker`](../fontes/br.com.wdc.store/br.com.wdc.store.docker/README.md) runs this: two instances on their mesh, PostgreSQL, Prometheus, and nginx in front with [`nginx.conf`](../fontes/br.com.wdc.store/br.com.wdc.store.docker/nginx.conf) — rule 1 by the id in the socket's path, rule 2 by `X-Client-Id`, and the `/api/auth` limit per address.
+The compose setup in [`br.com.wdc.store.docker`](../fontes/br.com.wdc.store/br.com.wdc.store.docker/README.md) runs this: two instances on their mesh, PostgreSQL, Prometheus, and nginx in front with [`nginx.conf`](../fontes/br.com.wdc.store/br.com.wdc.store.docker/nginx.conf) — rule 1 by the id in the socket's path, rule 2 by `X-Client-Id`, and the `/api/auth` and `/api/tx/begin` limits per address.
 
 When an instance stops, what it held in memory is gone: its remote view sessions (a tab starts over on another instance, and its user signs in again) and its open remote transactions (rolled back; their clients get 410 on the next call). The users' sessions of the REST API are in the database and survive.
 

@@ -152,6 +152,33 @@ public class RemoteTransactionCoordinatorTest {
         assertThrows(AccessDeniedException.class, () -> coordinator.status(txId, "other"));
     }
 
+    /**
+     * A rollback of an id never begun is recorded (a begin arriving after it is refused) — up to a bound: past it, such
+     * rollbacks record nothing and answer the id as unknown, so no one fills the memory with ids nobody will begin.
+     */
+    @Test
+    public void rollbacksOfIdsNeverBegun_recordUpToABound() {
+        var bounded = new RemoteTransactionCoordinatorImpl(() -> dataSource, new RemoteTransactionOptions(
+                RemoteTransactionCoordinatorImpl.DEFAULT_IDLE_TIMEOUT_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_LIFETIME_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_OUTCOME_RETENTION_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN_PER_OWNER,
+                RemoteTransactionCoordinatorImpl.DEFAULT_REAP_INTERVAL_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN_PER_PRINCIPAL,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_QUEUED_PER_PRINCIPAL,
+                RemoteTransactionCoordinatorImpl.DEFAULT_QUEUE_WAIT_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_NESTED_PER_TRANSACTION, 3));
+        for (int i = 0; i < 3; i++) {
+            bounded.rollback(UUID.randomUUID()
+                    .toString(), "o");
+        }
+        assertThrows(UnknownTransactionException.class, () -> bounded.rollback(UUID.randomUUID()
+                .toString(), "o"));
+        assertEquals(3, bounded.stats()
+                .retainedOutcomes());
+    }
+
     @Test
     public void suspend_alwaysLetsGoOfTheThread() {
         var txId = coordinator.begin(UUID.randomUUID().toString(), "o");

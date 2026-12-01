@@ -377,7 +377,7 @@ in identity). They are resolved in the coordinator (`RemoteTransactionCoordinato
 | # | Hole | Resolution |
 |---|---|---|
 | 1 | No cap on open transactions → pool exhaustion / DoS | **Global** (`maxOpen`) and **per-owner** (`maxOpenPerOwner`) cap at `begin`; overflow → `TransactionLimitExceededException` → **429**. A *soft* bound (non-atomic check, acceptable). |
-| 2 | Idle-only reaper → a client that "pings" holds a connection forever | **Absolute** lifetime (`maxLifetimeMs`, 10 min) in addition to idle. |
+| 2 | Idle-only reaper → a client that "pings" holds a connection forever | **Absolute** lifetime (`maxLifetimeMs`, 30 s) in addition to idle. |
 | 3 | No observability | Counters (`begun`/`committed`/`rolledBack`/`reaped`/`rejectedByLimit`) + gauges via `stats()` → `RemoteTransactionStats`; logs on events (reaper, rejection). No new dependency. |
 | 4 | Non-idempotent `commit`/`rollback` → ambiguous outcome if the response is lost | Outcome remembered for a retention window (5 min): a retry with the same outcome is a **successful no-op**; the opposite → **409**. The reaper records `rolledback` (disambiguates). **`GET /api/tx/status`** → `open`/`committed`/`rolledback`/`unknown`. |
 | 5 | Guard returned 403 (authorization semantics) | **409 Conflict** via `TransactionConflictException` — a state conflict, not an access denial. |

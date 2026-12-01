@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -50,13 +51,32 @@ public class RemoteTransactionOwnerRestTest {
         tabB = RestSession.signIn(env, "jdoe");
     }
 
-    private static String begin(RestSession tab) {
+    /** The transactions a test opened: rolled back after it, so the user's turn is free for the next one. */
+    private final List<Runnable> openedHere = new ArrayList<>();
+
+    @After
+    public void rollBackWhatWasOpened() {
+        openedHere.forEach(Runnable::run);
+    }
+
+    private String begin(RestSession tab) {
         var body = tab.transport()
                 .postJson("/api/tx/begin", "{\"txId\":\"" + java.util.UUID.randomUUID() + "\"}");
-        return JsonParser.parseString(body)
+        var txId = JsonParser.parseString(body)
                 .getAsJsonObject()
                 .get("txId")
                 .getAsString();
+        openedHere.add(() -> {
+            tab.transport()
+                    .setTransactionIdSupplier(() -> txId);
+            try {
+                tab.transport()
+                        .postJson("/api/tx/rollback", "{}");
+            } catch (RuntimeException alreadyFinished) {
+                // the test finished it
+            }
+        });
+        return txId;
     }
 
     private static Purchase coffeeMaker() {

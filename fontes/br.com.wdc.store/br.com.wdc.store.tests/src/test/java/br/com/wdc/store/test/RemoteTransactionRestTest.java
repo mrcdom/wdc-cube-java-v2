@@ -122,16 +122,23 @@ public class RemoteTransactionRestTest {
         // which would leave an orphan record (broken atomicity). begin and write come from the same transport → same
         // X-Client-Id (same owner), so the guard correlates the write with the client's open transaction.
         // remote transaction open for this client
-        env.transport().postJson("/api/tx/begin", "{\"txId\":\"" + java.util.UUID.randomUUID() + "\"}");
+        var txId = java.util.UUID.randomUUID().toString();
+        env.transport().postJson("/api/tx/begin", "{\"txId\":\"" + txId + "\"}");
 
         try {
             env.productRepo().insert(product("rtx-guard-orphan")); // write WITHOUT X-Tx-Id
             fail("a write without X-Tx-Id while a remote transaction is open should be rejected");
         } catch (TransactionConflictException expected) {
             // expected: 409 Conflict (transactional state conflict), not 403 (authorization) — comes back as the server's exception
+        } finally {
+            // the client's turn back: it has one transaction at a time
+            env.transport().setTransactionIdSupplier(() -> txId);
+            try {
+                env.transport().postJson("/api/tx/rollback", "{}");
+            } finally {
+                env.transport().setTransactionIdSupplier(() -> null);
+            }
         }
-        // The open transaction is abandoned on purpose; the coordinator rolls it back on timeout (reaper) and the
-        // TestEnvironment closes the datasource in the class teardown.
     }
 
     @Test
