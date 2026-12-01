@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * An HTTP/1.1 proxy between a client and the server under test that loses what a network loses: a request that never
- * arrives, or a response that never comes back after the server carried the request out. What happens to each request
+ * An HTTP/1.1 proxy between a client and the server under test that does what a network and an HTTP client do: loses a
+ * request before it arrives, or a response after the server carried the request out, or sends a request twice. What happens to each request
  * comes from a {@linkplain #plan plan}, one fault per request in the order they arrive, then {@link Fault#PASS}.
  *
  * <p>
@@ -31,7 +31,9 @@ final class FaultProxy implements AutoCloseable {
         /** The request never reaches the server: the connection drops. */
         DROP_REQUEST,
         /** The server carries the request out, and the connection drops before its response gets back. */
-        DROP_RESPONSE
+        DROP_RESPONSE,
+        /** The request reaches the server twice, as when a client sends it again by itself; the second answer comes back. */
+        DUPLICATE
     }
 
     private final int upstreamPort;
@@ -107,11 +109,9 @@ final class FaultProxy implements AutoCloseable {
                 if (fault == Fault.DROP_REQUEST) {
                     return;
                 }
-                byte[] response;
-                try (var upstream = new Socket(InetAddress.getLoopbackAddress(), upstreamPort)) {
-                    upstream.getOutputStream().write(request.bytes);
-                    upstream.getOutputStream().flush();
-                    response = upstream.getInputStream().readAllBytes();
+                var response = forward(request);
+                if (fault == Fault.DUPLICATE) {
+                    response = forward(request);
                 }
                 if (fault == Fault.DROP_RESPONSE) {
                     return;
@@ -126,6 +126,14 @@ final class FaultProxy implements AutoCloseable {
             }
         } catch (IOException dropped) {
             // the client went away
+        }
+    }
+
+    private byte[] forward(Request request) throws IOException {
+        try (var upstream = new Socket(InetAddress.getLoopbackAddress(), upstreamPort)) {
+            upstream.getOutputStream().write(request.bytes);
+            upstream.getOutputStream().flush();
+            return upstream.getInputStream().readAllBytes();
         }
     }
 

@@ -18,7 +18,7 @@ import br.com.wdc.framework.domain.transaction.TransactionSystemException;
  * Client-side (REST) implementation of {@link TransactionService} — a client-driven remote coordinator.
  *
  * <p>
- * {@code required} opens a remote transaction (<b>begin</b> → {@code txId}), propagates the {@code txId} (via
+ * {@code required} opens a remote transaction (<b>begin</b>, under a {@code txId} the client chose), propagates the {@code txId} (via
  * {@code HttpTransport.setTransactionIdSupplier} → {@code X-Tx-Id} header) on the block's repository calls — which
  * join the same physical transaction on the server — and finishes with <b>commit</b> (normal return, unless
  * {@code setRollbackOnly}) or <b>rollback</b> (exception). That way multiple REST writes become atomic.
@@ -267,8 +267,25 @@ public final class RestTransactionService implements TransactionService {
         }
     }
 
+    /**
+     * Opens the remote transaction under an id this client chose. When the begin gets no answer, the server may have
+     * opened it: it is rolled back by that id (on a server where it never arrived, the id is recorded as rolled back,
+     * and a begin arriving late is refused), and the block fails.
+     */
     private String remoteBegin() {
-        var response = transport.postJson("/api/tx/begin", "{}");
+        var chosen = transport.newId();
+        String response;
+        try {
+            response = transport.postJson("/api/tx/begin", "{\"txId\":\"" + chosen + "\"}");
+        } catch (NoResponseException lost) {
+            CURRENT.set(new TxState(chosen));
+            try {
+                remoteRollbackQuietly();
+            } finally {
+                CURRENT.remove();
+            }
+            throw lost;
+        }
         var reader = new JsonStreamReader(response);
         reader.beginObject();
         var txId = (String) null;
@@ -280,8 +297,8 @@ public final class RestTransactionService implements TransactionService {
             }
         }
         reader.endObject();
-        if (txId == null || txId.isBlank()) {
-            throw new TransactionSystemException("begin response without txId");
+        if (!chosen.equals(txId)) {
+            throw new TransactionSystemException("begin answered another transaction id: " + txId);
         }
         return txId;
     }

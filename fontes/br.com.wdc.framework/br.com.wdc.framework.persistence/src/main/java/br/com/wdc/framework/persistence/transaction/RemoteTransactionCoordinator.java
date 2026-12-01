@@ -34,11 +34,23 @@ package br.com.wdc.framework.persistence.transaction;
 public interface RemoteTransactionCoordinator {
 
     /**
-     * Opens a (suspended) transaction and returns its opaque identifier.
+     * Opens a (suspended) transaction under the identifier the client chose, and returns it.
      *
+     * <p>
+     * The client names the transaction before it is opened, so a begin whose answer was lost leaves no transaction
+     * the client cannot name: it rolls it back by that id. The same begin again (the client sending it once more) is
+     * the transaction already open; an id another owner holds, or one already finished — rolled back, even before its
+     * begin arrived — is refused.
+     * </p>
+     *
+     * @param txId     the client's id for the transaction: 1 to {@value #MAX_TX_ID_LENGTH} letters, digits or
+     *                 {@code -} (a UUID)
      * @param ownerKey opaque owner key (revalidated in the following operations); {@code null} = no owner
      */
-    String begin(String ownerKey);
+    String begin(String txId, String ownerKey);
+
+    /** The longest transaction id accepted. */
+    int MAX_TX_ID_LENGTH = 64;
 
     /** Reattaches the transaction to the current thread. Fails if unknown, already in use, or if {@code ownerKey} differs. */
     void resume(String txId, String ownerKey);

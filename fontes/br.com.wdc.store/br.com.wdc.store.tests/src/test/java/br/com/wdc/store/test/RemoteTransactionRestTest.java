@@ -107,7 +107,8 @@ public class RemoteTransactionRestTest {
         // following writes. The server must REJECT the write — instead of autocommitting it outside the transaction,
         // which would leave an orphan record (broken atomicity). begin and write come from the same transport → same
         // X-Client-Id (same owner), so the guard correlates the write with the client's open transaction.
-        env.transport().postJson("/api/tx/begin", "{}"); // remote transaction open for this client
+        // remote transaction open for this client
+        env.transport().postJson("/api/tx/begin", "{\"txId\":\"" + java.util.UUID.randomUUID() + "\"}");
 
         try {
             env.productRepo().insert(product("rtx-guard-orphan")); // write WITHOUT X-Tx-Id
@@ -324,7 +325,7 @@ public class RemoteTransactionRestTest {
     @Test
     public void aTransactionInUse_isAConflict() {
         var coordinator = RemoteTransactions.COORDINATOR.get();
-        var txId = coordinator.begin(null);
+        var txId = coordinator.begin(java.util.UUID.randomUUID().toString(), null);
         coordinator.resume(txId, null); // a request holds it
         try {
             coordinator.resume(txId, null);

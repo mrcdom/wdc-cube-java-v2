@@ -161,7 +161,9 @@ public class OkHttpTransport implements HttpTransport {
         var builder = new Request.Builder()
                 .url(baseUrl + path)
                 .method(method, body)
-                .header("X-Client-Id", clientId);
+                .header("X-Client-Id", clientId)
+                // the call's own id: a write the server carries out once per id, however many times it arrives
+                .header("X-Request-Id", newId());
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);
         }

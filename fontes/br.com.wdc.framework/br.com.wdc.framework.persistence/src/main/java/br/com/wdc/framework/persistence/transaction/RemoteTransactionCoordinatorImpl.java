@@ -1,17 +1,19 @@
 package br.com.wdc.framework.persistence.transaction;
 
-import java.util.UUID;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
 
 import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.domain.exception.AccessDeniedException;
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.exception.TransactionConflictException;
 import br.com.wdc.framework.domain.exception.TransactionLimitExceededException;
 import br.com.wdc.framework.domain.transaction.AfterCommitTasks;
@@ -105,21 +107,56 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
     }
 
     @Override
-    public String begin(String ownerKey) {
+    public String begin(String txId, String ownerKey) {
+        if (txId == null || txId.isEmpty() || txId.length() > MAX_TX_ID_LENGTH || !TX_ID.matcher(txId).matches()) {
+            throw new InvalidRequestException("A transaction id is 1 to " + MAX_TX_ID_LENGTH
+                    + " letters, digits or '-'");
+        }
         reapExpired(); // reclaims expired transactions before checking the caps
-        enforceLimits(ownerKey);
-        try {
-            var scope = TransactionScope.beginNew(dataSource()); // CURRENT = scope (owner)
-            TransactionScope.suspend(); // detaches from the thread; the scope stays alive
-            var txId = UUID.randomUUID().toString();
-            registry.put(txId, new Entry(scope, ownerKey));
-            trackOwner(ownerKey);
-            begunCount.incrementAndGet();
-            LOG.debug("remote tx opened: {} (owner={}, open={})", txId, ownerKey, registry.size());
+        if (alreadyBegun(txId, ownerKey)) {
             return txId;
+        }
+        enforceLimits(ownerKey);
+        TransactionScope scope;
+        try {
+            scope = TransactionScope.beginNew(dataSource()); // CURRENT = scope (owner)
+            TransactionScope.suspend(); // detaches from the thread; the scope stays alive
         } catch (Exception e) {
             throw new TransactionSystemException("Failed to open the remote transaction", e);
         }
+        var entry = new Entry(scope, ownerKey);
+        if (outcomes.containsKey(txId) || registry.putIfAbsent(txId, entry) != null) {
+            // the same id began (or finished) meanwhile, from another request: this one's transaction is not needed
+            rollbackQuietly(entry);
+            if (alreadyBegun(txId, ownerKey)) {
+                return txId;
+            }
+            throw new TransactionConflictException("Remote transaction id already finished: " + txId);
+        }
+        trackOwner(ownerKey);
+        begunCount.incrementAndGet();
+        LOG.debug("remote tx opened: {} (owner={}, open={})", txId, ownerKey, registry.size());
+        return txId;
+    }
+
+    private static final Pattern TX_ID = Pattern.compile("[A-Za-z0-9-]+");
+
+    /**
+     * Whether the id is the owner's transaction already open — the same begin again. An id another owner holds, or one
+     * already finished, is refused.
+     */
+    private boolean alreadyBegun(String txId, String ownerKey) {
+        var open = registry.get(txId);
+        if (open != null) {
+            if (!Objects.equals(open.owner, ownerKey)) {
+                throw new TransactionConflictException("Remote transaction id in use: " + txId);
+            }
+            return true;
+        }
+        if (outcomes.containsKey(txId)) {
+            throw new TransactionConflictException("Remote transaction id already finished: " + txId);
+        }
+        return false;
     }
 
     @Override
@@ -327,6 +364,15 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
     /** Retry path: the transaction is no longer open. Idempotent if the previous outcome matches the request. */
     private void finishAlreadyFinalized(String txId, String ownerKey, boolean rollback) {
         var prior = outcomes.get(txId);
+        if (prior == null && rollback && ownerKey != null) {
+            // A rollback of an id never begun here: the client rolls back a begin whose answer it lost, and the begin
+            // never arrived — or has not yet. The id is recorded as rolled back, so a begin arriving late is refused
+            // instead of opening a transaction nobody will finish.
+            prior = outcomes.putIfAbsent(txId, new Finalized(false, ownerKey));
+            if (prior == null) {
+                return;
+            }
+        }
         if (prior == null) {
             throw unknown(txId);
         }

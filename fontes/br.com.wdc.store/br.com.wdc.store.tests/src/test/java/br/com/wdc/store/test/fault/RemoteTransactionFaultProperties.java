@@ -25,12 +25,14 @@ import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.Tuple;
 import net.jqwik.api.lifecycle.AfterContainer;
 import net.jqwik.api.lifecycle.BeforeContainer;
+import net.jqwik.api.statistics.Statistics;
 
 /**
  * Writes through the REST API, in remote transactions and outside them, over a network that loses requests and
- * responses ({@link FaultProxy}). What the client was told must be what the database holds:
+ * responses, or delivers a request twice ({@link FaultProxy}). What the client was told must be what the database holds:
  * <ul>
  * <li>a block that returned committed all of its writes, each once;</li>
  * <li>a block that failed with an answer from the server committed none;</li>
@@ -51,7 +53,9 @@ class RemoteTransactionFaultProperties {
         env = new TestEnvironment(TestEnvironment.Mode.REST);
         env.start();
         env.resetDatabase();
-        // abandoned at once: the next begin sweeps what a lost response left open, so the run ends with none open
+        // abandoned at once: the next begin sweeps what a lost response left open, so the run ends with none open. (A
+        // begin delivered twice then sweeps the transaction its first copy opened, and is refused as finished: the
+        // block fails, with nothing written — never so with the real idle timeout.)
         coordinator = new RemoteTransactionCoordinatorImpl(env::dataSource, RemoteTransactionOptions.defaults()
                 .withIdleTimeoutMs(0));
         RemoteTransactions.COORDINATOR.set(coordinator);
@@ -102,8 +106,8 @@ class RemoteTransactionFaultProperties {
                 told = "failed: " + failed.getClass().getSimpleName() + ": " + failed.getMessage();
             }
             story.add(action + " -> " + told);
-            net.jqwik.api.statistics.Statistics.collect(action.inTransaction() ? "tx" : "solo",
-                    told.startsWith("failed") ? told.substring(0, Math.min(told.length(), 60)) : told);
+            Statistics.collect(action.inTransaction() ? "tx" : "solo",
+                    told.startsWith("failed") ? told.substring(0, Math.min(told.length(), 140)).replaceAll("[0-9a-f-]{36}", "<id>") : told);
             var held = countByName(names);
             var counts = names.stream().map(held::get).toList();
             var expected = switch (told) {
@@ -148,7 +152,7 @@ class RemoteTransactionFaultProperties {
                 .between(1, 3)
                 .map(n -> new Action(true, n));
         var solo = Arbitraries.just(new Action(false, 1));
-        return Arbitraries.frequencyOf(net.jqwik.api.Tuple.of(3, tx), net.jqwik.api.Tuple.of(1, solo))
+        return Arbitraries.frequencyOf(Tuple.of(3, tx), Tuple.of(1, solo))
                 .list()
                 .ofMinSize(1)
                 .ofMaxSize(4);
@@ -156,8 +160,8 @@ class RemoteTransactionFaultProperties {
 
     @Provide
     Arbitrary<List<Fault>> faults() {
-        return Arbitraries.frequency(net.jqwik.api.Tuple.of(5, Fault.PASS), net.jqwik.api.Tuple.of(1,
-                Fault.DROP_REQUEST), net.jqwik.api.Tuple.of(1, Fault.DROP_RESPONSE))
+        return Arbitraries.frequency(Tuple.of(6, Fault.PASS), Tuple.of(1, Fault.DROP_REQUEST), Tuple.of(1,
+                Fault.DROP_RESPONSE), Tuple.of(1, Fault.DUPLICATE))
                 .list()
                 .ofMaxSize(12);
     }
