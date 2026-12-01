@@ -19,7 +19,6 @@ import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
 import br.com.wdc.framework.jooq.JsonQueryBuilder;
-import br.com.wdc.framework.jooq.QueryContext;
 import br.com.wdc.framework.persistence.transaction.TransactionScope;
 import br.com.wdc.store.domain.StoreTransactions;
 import br.com.wdc.store.domain.product.Product;
@@ -76,7 +75,7 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
 
     public static Condition applyConditions(JsonChildQueryBuilder<?, EnProduct> cq) {
         if (cq.getCriteria() instanceof ProductCriteria productCriteria) {
-            return new ApplyConditions(cq.getChildTable(), cq.getCtx()).apply(productCriteria);
+            return new ApplyConditions(cq.getChildTable()).apply(productCriteria);
         }
         return DSL.noCondition();
     }
@@ -291,16 +290,9 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
     static class ApplyConditions {
 
         EnProduct enProduct;
-        QueryContext ctx;
-
-        ApplyConditions(EnProduct t, QueryContext ctx) {
-            this.enProduct = t;
-            this.ctx = ctx;
-        }
 
         ApplyConditions(EnProduct t) {
             this.enProduct = t;
-            this.ctx = new QueryContext(dsl());
         }
 
         /**

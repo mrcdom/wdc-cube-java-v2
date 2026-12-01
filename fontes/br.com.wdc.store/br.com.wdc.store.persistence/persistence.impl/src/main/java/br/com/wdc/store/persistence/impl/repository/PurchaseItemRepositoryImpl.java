@@ -22,7 +22,6 @@ import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
 import br.com.wdc.framework.jooq.JsonQueryBuilder;
-import br.com.wdc.framework.jooq.QueryContext;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemRepository;
@@ -94,7 +93,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
     
     public static Condition applyConditions(JsonChildQueryBuilder<?, EnPurchaseitem> cq) {
     	if (cq.getCriteria() instanceof PurchaseItemCriteria purchaseItemCriteria) {
-    	    return new ApplyConditions(cq.getChildTable(), cq.getCtx()).apply(purchaseItemCriteria);
+    	    return new ApplyConditions(cq.getChildTable()).apply(purchaseItemCriteria);
     	}
     	return DSL.noCondition();
     }
@@ -294,16 +293,9 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
     static class ApplyConditions {
 
         EnPurchaseitem enPurchaseItem;
-        QueryContext ctx;
-
-        ApplyConditions(EnPurchaseitem t, QueryContext ctx) {
-            this.enPurchaseItem = t;
-            this.ctx = ctx;
-        }
 
         ApplyConditions(EnPurchaseitem t) {
             this.enPurchaseItem = t;
-            this.ctx = new QueryContext(dsl());
         }
 
         /**

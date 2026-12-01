@@ -19,7 +19,6 @@ import br.com.wdc.framework.jooq.CriterionTranslator;
 import br.com.wdc.framework.jooq.JsonChildQueryBuilder;
 import br.com.wdc.framework.jooq.JsonQuery;
 import br.com.wdc.framework.jooq.JsonQueryBuilder;
-import br.com.wdc.framework.jooq.QueryContext;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
 import br.com.wdc.store.domain.user.UserRepository;
@@ -73,7 +72,7 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
 
     public static Condition applyConditions(JsonChildQueryBuilder<?, EnUser> cq) {
         if (cq.getCriteria() instanceof UserCriteria criteria) {
-            return new ApplyConditions(cq.getChildTable(), cq.getCtx()).apply(criteria);
+            return new ApplyConditions(cq.getChildTable()).apply(criteria);
         }
         return DSL.noCondition();
     }
@@ -230,16 +229,9 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
     static class ApplyConditions {
 
         EnUser enUser;
-        QueryContext ctx;
-
-        ApplyConditions(EnUser t, QueryContext ctx) {
-            this.enUser = t;
-            this.ctx = ctx;
-        }
 
         ApplyConditions(EnUser t) {
             this.enUser = t;
-            this.ctx = new QueryContext(dsl());
         }
 
         /**
