@@ -125,6 +125,13 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<version>3.6.1</version>
+				<configuration>
+					<includes>
+						<include>**/*Test.java</include>
+						<!-- the generated properties (jqwik) of contract/ and hostile/ -->
+						<include>**/*Properties.java</include>
+					</includes>
+				</configuration>
 			</plugin>
 			<!-- No main classes: the incremental check would look for a target/classes that never exists -->
 			<plugin>

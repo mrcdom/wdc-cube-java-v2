@@ -19,10 +19,10 @@ import org.apache.commons.lang3.mutable.MutableBoolean;
 import com.google.gson.stream.JsonWriter;
 
 import br.com.wdc.framework.commons.gson.JsonExtensibleObjectOutput;
-import br.com.wdc.framework.commons.lang.CoerceUtils;
 import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectOutput;
 import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
+import br.com.wdc.framework.cube.ClientInputException;
 import br.com.wdc.framework.cube.CubeApplication;
 import br.com.wdc.framework.cube.CubeIntent;
 import br.com.wdc.framework.cube.Scope;
@@ -316,16 +316,16 @@ public class RemoteApplicationSupport {
     // :: Request processing
 
     public void sendResponse(Map<String, Object> request) throws Exception {
-        var isPing = CoerceUtils.asBoolean(request.get("ping"), false).booleanValue();
+        var isPing = Boolean.TRUE.equals(request.get("ping")); // a boolean, as the protocol has it
         if (isPing) {
             this.extendLife();
             this.sendPingResponseIfNeeded();
             return;
         }
 
-        var incomingRequestId = CoerceUtils.asLong(request.get("requestId"), null);
+        var incomingRequestId = requestIdOf(request.get("requestId"));
         if (incomingRequestId == null) {
-            LOG.debug("Discarding request: incomingRequestId is null");
+            LOG.debug("Discarding request: no valid requestId");
             return;
         }
 
@@ -346,6 +346,25 @@ public class RemoteApplicationSupport {
         } finally {
             this.processingSubmit = false;
         }
+    }
+
+    /** The largest integer every client represents exactly — a JavaScript number's, and the JSON reader's double. */
+    static final long MAX_REQUEST_ID = (1L << 53) - 1;
+
+    /**
+     * The request's id: a whole number from 1 to {@link #MAX_REQUEST_ID}; anything else is no id, and the request is
+     * discarded. Rounding it instead would take {@code 1e20} for the largest id there is, after which every request of
+     * the session would be discarded as a repeat.
+     */
+    static Long requestIdOf(Object value) {
+        if (!(value instanceof Number number)) {
+            return null;
+        }
+        double d = number.doubleValue();
+        if (d < 1 || d > MAX_REQUEST_ID || d != Math.rint(d)) {
+            return null;
+        }
+        return number.longValue();
     }
 
     // :: Flush (called by registry)
@@ -508,23 +527,30 @@ public class RemoteApplicationSupport {
 
     private void submitEvent(Map<String, Object> request, MutableBoolean viewNotFound,
             Entry<String, Integer> eventEntry, String rawEvent) throws Exception {
-        // <view-id>:<instance-id>:<event-code>
+        // <view-id>:<instance-id>:<event-code>; an item out of that shape is the client's mistake: it is skipped
         var pos = rawEvent.lastIndexOf(':');
         if (pos != -1) {
             var viewId = rawEvent.substring(0, pos);
             var view = this.viewMap.get(viewId);
+            Integer eventCode = eventCodeOf(rawEvent.substring(pos + 1));
+            var rawForm = request.get(viewId);
+            if (eventCode == null || rawForm != null && !(rawForm instanceof Map)) {
+                LOG.debug("Skipping a malformed event: {}", rawEvent);
+                return;
+            }
             if (view != null) {
                 try {
-                    var eventCode = Integer.parseInt(rawEvent.substring(pos + 1));
                     var eventQtde = eventEntry.getValue();
 
                     @SuppressWarnings("unchecked")
-                    var formData = (Map<String, Object>) request.get(viewId);
-                    if (formData == null) {
-                        formData = Collections.emptyMap();
-                    }
+                    var formData = rawForm == null ? Collections.<String, Object>emptyMap() : (Map<String, Object>) rawForm;
 
                     view.submit(eventCode, eventQtde, formData);
+                } catch (ClientInputException e) {
+                    // the client sent what the view cannot take: discarded, the view drawn again as it is
+                    LOG.warn("Discarded an event of session {}: {}", RemoteAppSecurity.logName(this.getId()),
+                            e.getMessage());
+                    view.update();
                 } catch (@SuppressWarnings("java:S1181") Throwable e) {
                     // through the application, which may show it its own way
                     this.owner.alertUnexpectedError(LOG, "submitting event", e);
@@ -536,12 +562,21 @@ public class RemoteApplicationSupport {
         }
     }
 
+    private static Integer eventCodeOf(String text) {
+        try {
+            return Integer.valueOf(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private void syncScopes(Map<String, Object> request) {
         this.lock.lock();
         try {
             for (final Map.Entry<String, Object> entry : request.entrySet()) {
                 var view = this.viewMap.get(entry.getKey());
-                if (view != null) {
+                // a view's formData is an object; anything else is skipped
+                if (view != null && entry.getValue() instanceof Map) {
                     @SuppressWarnings("unchecked")
                     var formData = (Map<String, Object>) entry.getValue();
                     view.syncClientToServer(formData);

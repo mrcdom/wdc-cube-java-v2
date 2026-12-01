@@ -1,6 +1,5 @@
 package br.com.wdc.store.persistence.rest;
 
-import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
@@ -22,8 +21,6 @@ import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 
 public class ProductApiController {
-
-    private static final Log LOG = Log.getLogger(ProductApiController.class);
 
     public static void configure(JavalinConfig config, String prefix) {
         var ctrl = new ProductApiController();
@@ -309,7 +306,7 @@ public class ProductApiController {
 
     private void fetchById(Context ctx) {
         var access = access();
-        Long id = Long.parseLong(ctx.pathParam("id"));
+        Long id = RepositoryApiRoutes.pathId(ctx);
         var result = fetchOne(access, id, null);
         if (result == null) {
             ctx.status(404).contentType("application/json").result("{\"error\":\"Not found\"}");
@@ -389,14 +386,7 @@ public class ProductApiController {
     }
 
     private void fetchImage(Context ctx) {
-        Long id;
-        try {
-            id = Long.parseLong(ctx.pathParam("id"));
-        } catch (NumberFormatException e) {
-            LOG.debug(e.getMessage());
-            ctx.status(400).contentType("application/json").result("{\"error\":\"Invalid product ID\"}");
-            return;
-        }
+        Long id = RepositoryApiRoutes.pathId(ctx);
 
         var imageBytes = repo().fetchImage(id); // a product that does not exist: NotFoundException, 404
         if (imageBytes == null) {
@@ -409,14 +399,7 @@ public class ProductApiController {
 
     private void updateImage(Context ctx) {
         var access = access();
-        Long id;
-        try {
-            id = Long.parseLong(ctx.pathParam("id"));
-        } catch (NumberFormatException e) {
-            LOG.debug(e.getMessage());
-            ctx.status(400).contentType("application/json").result("{\"error\":\"Invalid product ID\"}");
-            return;
-        }
+        Long id = RepositoryApiRoutes.pathId(ctx);
 
         byte[] imageBytes = ctx.bodyAsBytes();
         boolean reachable = access.checkUpdate(new Product()

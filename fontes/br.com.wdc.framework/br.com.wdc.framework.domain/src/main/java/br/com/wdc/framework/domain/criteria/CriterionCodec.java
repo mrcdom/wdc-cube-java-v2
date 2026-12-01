@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectInput;
+import br.com.wdc.framework.commons.serialization.InvalidInputException;
 import br.com.wdc.framework.commons.serialization.ExtensibleObjectOutput;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.SerializationToken;
@@ -274,7 +275,7 @@ public final class CriterionCodec {
         T value;
         try {
             value = valueReader.read(in);
-        } catch (NumberFormatException | DateTimeException e) {
+        } catch (NumberFormatException | DateTimeException | InvalidInputException e) {
             throw new InvalidRequestException("criterion '" + criterion.name() + "': " + e.getMessage());
         }
         if (value == null) {

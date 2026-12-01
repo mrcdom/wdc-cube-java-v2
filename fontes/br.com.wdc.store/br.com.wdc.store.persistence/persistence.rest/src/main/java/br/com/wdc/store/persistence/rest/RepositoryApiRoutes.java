@@ -1,6 +1,6 @@
 package br.com.wdc.store.persistence.rest;
 
-import br.com.wdc.framework.commons.serialization.JsonSyntaxException;
+import br.com.wdc.framework.commons.serialization.InvalidInputException;
 import br.com.wdc.framework.domain.exception.AccessDeniedException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.exception.NotFoundException;
@@ -70,10 +70,11 @@ public final class RepositoryApiRoutes {
             ctx.json(java.util.Map.of("error", e.getMessage()));
         });
 
-        // A body that is not well-formed JSON (or names half of a surrogate pair) → 400: the request, not the server
-        config.routes.exception(JsonSyntaxException.class, (e, ctx) -> {
+        // A body that is not well-formed JSON (or names half of a surrogate pair), or a value of another type or out of
+        // range for its field → 400: the request, not the server
+        config.routes.exception(InvalidInputException.class, (e, ctx) -> {
             ctx.status(400);
-            ctx.json(java.util.Map.of("error", "malformed JSON: " + e.getMessage()));
+            ctx.json(java.util.Map.of("error", "invalid input: " + e.getMessage()));
         });
 
         // Transactional state conflict (e.g. a write without X-Tx-Id while a tx is open) → 409, not 403
@@ -113,6 +114,19 @@ public final class RepositoryApiRoutes {
             ctx.contentType("application/json");
             ctx.result(RepositoryApiDocs.toJson(prefix));
         });
+    }
+
+    /**
+     * The {@code {id}} of the path, the entity's key.
+     *
+     * @throws InvalidRequestException (400) if it is not a whole number
+     */
+    static long pathId(Context ctx) {
+        try {
+            return Long.parseLong(ctx.pathParam("id"));
+        } catch (NumberFormatException e) {
+            throw new InvalidRequestException("the id in the path must be a whole number");
+        }
     }
 
     /**

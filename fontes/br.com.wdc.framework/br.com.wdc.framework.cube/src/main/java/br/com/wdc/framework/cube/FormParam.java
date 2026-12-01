@@ -41,8 +41,18 @@ public final class FormParam<T> {
         return name;
     }
 
-    /** The value of the field in the form data, converted. */
+    /**
+     * The value of the field in the form data, converted.
+     *
+     * @throws ClientInputException if the value does not convert: the client sent what the action cannot take
+     */
     public T read(Map<String, Object> formData) {
-        return decoder.apply(formData.get(name));
+        try {
+            return decoder.apply(formData.get(name));
+        } catch (ClientInputException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ClientInputException("form value '" + name + "' does not convert: " + e.getMessage(), e);
+        }
     }
 }

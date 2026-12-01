@@ -76,6 +76,14 @@ The repository tests above check chosen cases; the contract properties look for 
 
 The jqwik database of failed samples goes to `target/jqwik-database` (`junit-platform.properties`).
 
+### Hostile input (`hostile/`)
+
+The surfaces a client other than this project's can reach, sent what no client of this project writes (`HostileJson`: the API's own field names with values of any type, criteria with operators and values out of place, deep nesting, text that is no JSON):
+
+- `ApiHostileInputProperties` — every repository operation of `docs/openapi.json`, with hostile bodies and path ids, security off so every write reads its body: never a 5xx, and every table still reads afterwards;
+- `AuthHostileInputProperties` — the sign-in endpoints with hostile bodies (the per-address limit off, so no call stops at a 429), and the repository API with forged tokens: never a 5xx, and a forged token never reads anything;
+- `RemoteHostileInputProperties` — the remote channel after a real handshake, signed in or not: request ids of any type, events for the views the host sent and for made-up ones, codes out of range, formData of any shape (values ciphered with the connection's key too), messages that are no object or no JSON. The session must still answer a valid navigation, and the host must log no error — it watches both SLF4J and the framework `Log`'s own output.
+
 ### Call tests (`StoreCallTest`)
 
 They directly exercise the presentation calls (`CredentialsCheck`, `ProductQuery`, `ReceiptQuery`, `PurchasesPageQuery`, a `ResourceCreate` that fails and rolls back) and the domain repositories over an in-memory H2 database populated with seed data (`DBReset`).
