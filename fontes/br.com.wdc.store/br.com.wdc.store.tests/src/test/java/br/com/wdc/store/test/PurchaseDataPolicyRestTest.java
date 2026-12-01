@@ -109,6 +109,43 @@ public class PurchaseDataPolicyRestTest {
 						.withAmount(1))));
 	}
 
+	/** Without items, nothing but the purchase's own policy stands in the way: it is what refuses. */
+	@Test
+	public void customer_cannotBuyForSomeoneElse_evenWithoutItems() {
+		var before = RestSession.signIn(env, "admin")
+				.purchases()
+				.count(new PurchaseCriteria());
+		assertThrows(AccessDeniedException.class, () -> jdoe.purchases().insert(newPurchase(DBReset.JANE_ROE_ID)));
+		assertEquals(before, RestSession.signIn(env, "admin")
+				.purchases()
+				.count(new PurchaseCriteria()));
+	}
+
+	/** A relation is written by its key: one that brings other fields would write them, or pass them for the key's. */
+	@Test
+	public void aRelation_isWrittenByItsKeyOnly() {
+		assertThrows(AccessDeniedException.class, () -> jdoe.purchases().insert(new Purchase()
+				.withUser(new User()
+						.withId(DBReset.JOHN_DOE_ID)
+						.withName("someone else"))
+				.withBuyDate(OffsetDateTime.now())
+				.withItems(new ArrayList<>())));
+		assertThrows(AccessDeniedException.class, () -> jdoe.items().insert(new PurchaseItem()
+				.withPurchase(new Purchase()
+						.withId(jdoePurchaseId))
+				.withProduct(new Product()
+						.withId(DBReset.WILSON_BALL_ID)
+						.withPrice(1.0))
+				.withAmount(1)));
+		var admin = RestSession.signIn(env, "admin");
+		assertThrows(AccessDeniedException.class, () -> admin.purchases().update(new Purchase()
+				.withId(jdoePurchaseId)
+				.withUser(new User()
+						.withId(DBReset.JANE_ROE_ID)
+						.withName("x")), new Purchase()
+								.withId(jdoePurchaseId)));
+	}
+
 	@Test
 	public void customer_addsItemsOnlyToTheirOwnPurchases() {
 		var mine = new PurchaseItem()
@@ -207,6 +244,46 @@ public class PurchaseDataPolicyRestTest {
 	}
 
 	@Test
+	public void customer_countsOnlyTheItemsOfTheirOwnPurchases() {
+		var admin = RestSession.signIn(env, "admin");
+		var mine = jdoe.items()
+				.fetch(new PurchaseItemCriteria()
+						.withProjection(new PurchaseItem()
+								.withAmount(PV.i32)));
+
+		assertEquals(mine.size(), jdoe.items()
+				.count(new PurchaseItemCriteria()));
+		assertTrue(jdoe.items()
+				.count(new PurchaseItemCriteria()) < admin.items()
+						.count(new PurchaseItemCriteria()));
+		assertNotNull(jdoe.items()
+				.fetchById(mine.getFirst()
+						.id(), new PurchaseItem()
+								.withAmount(PV.i32)));
+		assertNull(jdoe.items()
+				.fetchById(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID, new PurchaseItem()
+						.withAmount(PV.i32)));
+	}
+
+	/** What a row scope needed to read (whose purchase an item is) does not reach a client that did not ask for it. */
+	@Test
+	public void aRelatedRow_comesShapedAsAsked() {
+		var items = jdoe.items()
+				.fetch(new PurchaseItemCriteria()
+						.withProjection(new PurchaseItem()
+								.withAmount(PV.i32)
+								.withPurchase(new Purchase()
+										.withBuyDate(PV.offsetDateTime))));
+
+		assertFalse(items.isEmpty());
+		for (var item : items) {
+			assertNotNull(item.purchase());
+			assertNull("the purchase's user was read for the row scope, not asked for", item.purchase()
+					.user());
+		}
+	}
+
+	@Test
 	public void manager_readsOnlyTheirOwnPurchases() {
 		var manager = RestSession.signIn(env, "mmajor");
 
@@ -232,6 +309,16 @@ public class PurchaseDataPolicyRestTest {
 				.withId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)
 				.withAmount(99), new PurchaseItem()
 						.withId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)));
+	}
+
+	@Test
+	public void customer_cannotDeleteAnItem() {
+		assertThrows(AccessDeniedException.class, () -> jdoe.items().delete(new PurchaseItemCriteria()
+				.withPurchaseItemId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)));
+		assertEquals(1, RestSession.signIn(env, "admin")
+				.items()
+				.count(new PurchaseItemCriteria()
+						.withPurchaseItemId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)));
 	}
 
 	@Test
@@ -268,6 +355,17 @@ public class PurchaseDataPolicyRestTest {
 				.withPrice(PV.f64)));
 		assertFalse(manager.products().fetch(new ProductCriteria()
 				.withOrderBy(ProductCriteria.OrderBy.CHEAPEST_FIRST)).isEmpty());
+	}
+
+	@Test
+	public void customer_cannotCreateOrDeleteProducts() {
+		assertThrows(AccessDeniedException.class, () -> jdoe.products().insert(new Product()
+				.withName("Counterfeit")
+				.withPrice(1.0)));
+		assertThrows(AccessDeniedException.class, () -> jdoe.products().delete(new ProductCriteria()
+				.withProductId(DBReset.FLASH_DRIVE_2GB_ID)));
+		assertEquals(4, jdoe.products()
+				.count(new ProductCriteria()));
 	}
 
 	// :: Helpers

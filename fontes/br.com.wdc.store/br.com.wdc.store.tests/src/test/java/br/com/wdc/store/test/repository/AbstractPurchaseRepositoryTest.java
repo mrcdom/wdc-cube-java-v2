@@ -264,6 +264,20 @@ public abstract class AbstractPurchaseRepositoryTest {
 	}
 
 	@Test
+	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
+		var date = OffsetDateTime.parse("2020-02-03T04:05:06Z");
+		assertTrue(repo().update(new Purchase()
+				.withId(DBReset.ADMIN_FIRST_PURCHASE_ID)
+				.withBuyDate(date)));
+
+		var after = repo().fetchById(DBReset.ADMIN_FIRST_PURCHASE_ID, purchaseProjectionWithUser());
+		assertEquals(date.toInstant(), after.buyDate()
+				.toInstant());
+		assertEquals("the buyer is kept", DBReset.ADMIN_ID, after.user()
+				.id());
+	}
+
+	@Test
 	public void deleteWithEmptyCriteria_isRefused() {
 		// empty criteria translate to noCondition(): the DELETE would wipe the whole table. The guard refuses it — not
 		// a foreign key that happens to stop it

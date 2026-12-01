@@ -16,6 +16,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import br.com.wdc.framework.domain.exception.AccessDeniedException;
 import br.com.wdc.framework.domain.exception.TransactionConflictException;
 import br.com.wdc.framework.domain.transaction.TransactionSystemException;
 import br.com.wdc.framework.domain.transaction.UnknownTransactionException;
@@ -114,6 +115,41 @@ public class RemoteTransactionCoordinatorTest {
         assertNull("the thread lets go of the transaction", TransactionScope.current());
         assertEquals("rolled back", 0, count());
         assertEquals(0, coordinator.stats().openNow());
+        assertFalse("its owner has none open", coordinator.hasOpenTransactionForOwner("o"));
+    }
+
+    // :: owners
+
+    /** Each owner's open transactions are counted as they open and finish: what the guard and the cap read. */
+    @Test
+    public void anOwnersOpenTransactions_areCountedUpAndDown() {
+        var limited = new RemoteTransactionCoordinatorImpl(() -> dataSource, RemoteTransactionOptions.defaults()
+                .withMaxOpenPerOwner(2));
+        var first = limited.begin(UUID.randomUUID().toString(), "o");
+        var second = limited.begin(UUID.randomUUID().toString(), "o");
+        assertTrue(limited.hasOpenTransactionForOwner("o"));
+        assertFalse(limited.hasOpenTransactionForOwner("someone else"));
+
+        limited.commit(first, "o");
+        assertTrue("one still open", limited.hasOpenTransactionForOwner("o"));
+        var third = limited.begin(UUID.randomUUID().toString(), "o"); // back under the cap
+        limited.rollback(second, "o");
+        limited.commit(third, "o");
+        assertFalse(limited.hasOpenTransactionForOwner("o"));
+    }
+
+    @Test
+    public void anotherOwner_neitherReadsNorFinishesATransaction() {
+        var txId = coordinator.begin(UUID.randomUUID().toString(), "o");
+        assertThrows(AccessDeniedException.class, () -> coordinator.status(txId, "other"));
+        assertThrows(AccessDeniedException.class, () -> coordinator.commit(txId, "other"));
+        assertThrows(AccessDeniedException.class, () -> coordinator.rollback(txId, "other"));
+        assertEquals("open", coordinator.status(txId, "o"));
+
+        coordinator.commit(txId, "o");
+        assertThrows("a retry of the finished one either", AccessDeniedException.class,
+                () -> coordinator.commit(txId, "other"));
+        assertThrows(AccessDeniedException.class, () -> coordinator.status(txId, "other"));
     }
 
     @Test

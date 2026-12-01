@@ -92,6 +92,7 @@ public class RemoteTransactionRestTest {
     @Test
     public void setRollbackOnly_discardsWrites() {
         var p = product("rtx-rollback-only");
+        var openBefore = openOnTheServer();
 
         tx().required(t -> {
             env.productRepo().insert(p);
@@ -99,6 +100,19 @@ public class RemoteTransactionRestTest {
         });
 
         assertNull("setRollbackOnly should roll back", env.productRepo().fetchById(p.id(), null));
+        assertEquals("rolled back on the server, not left open", openBefore, openOnTheServer());
+    }
+
+    @Test
+    public void requiredCall_returnsTheBlocksValue_inANewTransactionAndInsideOne() {
+        assertEquals(Integer.valueOf(42), tx().requiredCall(t -> 42));
+        assertEquals("inner", tx().requiredCall(outer -> tx().requiredCall(inner -> "inner")));
+    }
+
+    private static int openOnTheServer() {
+        return RemoteTransactions.COORDINATOR.get()
+                .stats()
+                .openNow();
     }
 
     @Test
@@ -124,6 +138,7 @@ public class RemoteTransactionRestTest {
     public void exception_rollsBackAllWritesAtomically() {
         var p1 = product("rtx-atomic-1");
         var p2 = product("rtx-atomic-2");
+        var openBefore = openOnTheServer();
 
         try {
             tx().required(t -> {
@@ -138,6 +153,7 @@ public class RemoteTransactionRestTest {
 
         assertNull("p1 should have been rolled back too", env.productRepo().fetchById(p1.id(), null));
         assertNull("p2 should have been rolled back too", env.productRepo().fetchById(p2.id(), null));
+        assertEquals("rolled back on the server, not left open", openBefore, openOnTheServer());
     }
 
     @Test

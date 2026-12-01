@@ -34,6 +34,23 @@ public abstract class AbstractPurchaseItemRepositoryTest {
 
 	// :: fetch
 
+	/** The purchase of an item, asked with its own fields: in-process and through the API alike, not just its key. */
+	@Test
+	public void fetch_withThePurchasesFields_bringsThem() {
+		var pv = ProjectionValues.INSTANCE;
+		var items = repo().fetch(new PurchaseItemCriteria()
+				.withPurchaseItemId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)
+				.withProjection(new PurchaseItem()
+						.withAmount(pv.i32)
+						.withPurchase(new Purchase()
+								.withBuyDate(pv.offsetDateTime))));
+		assertEquals(1, items.size());
+		var purchase = items.getFirst()
+				.purchase();
+		assertNotNull(purchase);
+		assertNotNull(purchase.buyDate());
+	}
+
 	@Test
 	public void fetchAll_returnsAllSeededItems() {
 		List<PurchaseItem> items = repo().fetch(new PurchaseItemCriteria());
@@ -246,6 +263,51 @@ public abstract class AbstractPurchaseItemRepositoryTest {
 	}
 
 	// :: delete
+
+	@Test
+	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
+		var pv = ProjectionValues.INSTANCE;
+		var projection = new PurchaseItem()
+				.withAmount(pv.i32)
+				.withPrice(pv.f64)
+				.withProduct(new Product()
+						.withId(pv.i64))
+				.withPurchase(new Purchase()
+						.withId(pv.i64));
+		var before = repo().fetchById(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID, projection);
+
+		assertTrue(repo().update(new PurchaseItem()
+				.withId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)
+				.withAmount(3)));
+
+		var after = repo().fetchById(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID, projection);
+		assertEquals(3, (int) after.amount());
+		assertEquals("the product is kept", before.product()
+				.id(), after.product()
+						.id());
+		assertEquals("the purchase is kept", before.purchase()
+				.id(), after.purchase()
+						.id());
+		assertEquals("the price is kept", before.price(), after.price());
+	}
+
+	/** An item's price is its product's: changing the product changes it. */
+	@Test
+	public void update_toAnotherProduct_takesThatProductsPrice() {
+		var pv = ProjectionValues.INSTANCE;
+		assertTrue(repo().update(new PurchaseItem()
+				.withId(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID)
+				.withProduct(new Product()
+						.withId(DBReset.WILSON_BALL_ID))));
+
+		var after = repo().fetchById(DBReset.ADMIN_FIRST_PURCHASE_ITEM0_ID, new PurchaseItem()
+				.withPrice(pv.f64)
+				.withProduct(new Product()
+						.withId(pv.i64)));
+		assertEquals(DBReset.WILSON_BALL_ID, after.product()
+				.id());
+		assertEquals("the Wilson ball's price, not the coffee maker's", 45.30, after.price(), 0.001);
+	}
 
 	@Test
 	public void deleteWithEmptyCriteria_isRefused() {

@@ -236,6 +236,20 @@ public abstract class AbstractUserRepositoryTest {
 	}
 
 	@Test
+	public void update_withoutProjectionNorOldState_writesOnlyTheFieldsWithAValue() {
+		var before = repo().fetchById(DBReset.JANE_ROE_ID, null);
+
+		assertTrue(repo().update(new User()
+				.withId(DBReset.JANE_ROE_ID)
+				.withName("Jane Renamed")));
+
+		var after = repo().fetchById(DBReset.JANE_ROE_ID, null);
+		assertEquals("Jane Renamed", after.name());
+		assertEquals("the user name is kept", before.userName(), after.userName());
+		assertEquals("the roles are kept", before.roles(), after.roles());
+	}
+
+	@Test
 	public void deleteWithEmptyCriteria_isRefused() {
 		// empty criteria translate to noCondition(): the DELETE would wipe the whole table. The guard refuses it — not
 		// a foreign key that happens to stop it
