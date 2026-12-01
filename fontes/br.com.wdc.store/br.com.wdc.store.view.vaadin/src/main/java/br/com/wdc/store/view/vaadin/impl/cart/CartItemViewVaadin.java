@@ -5,6 +5,7 @@ import java.util.Objects;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
+import com.vaadin.flow.component.textfield.IntegerField;
 
 import br.com.wdc.store.i18n.StoreMessages;
 import br.com.wdc.store.presentation.presenter.restricted.cart.CartScope.CartItemScope;
@@ -22,8 +23,7 @@ public class CartItemViewVaadin extends AbstractViewVaadin<CartItemScope> {
     private String nameOldValue;
     private Span priceElm;
     private double priceOldValue;
-    private Span quantityElm;
-    private int quantityOldValue;
+    private IntegerField quantityElm;
 
     public CartItemViewVaadin(StoreVaadinApplication app, CartItemScope row) {
         super("cart-item-" + row.id.get(), app, row, new HorizontalLayout());
@@ -39,7 +39,6 @@ public class CartItemViewVaadin extends AbstractViewVaadin<CartItemScope> {
         this.priceElm = null;
         this.priceOldValue = 0;
         this.quantityElm = null;
-        this.quantityOldValue = 0;
     }
 
     @Override
@@ -59,9 +58,9 @@ public class CartItemViewVaadin extends AbstractViewVaadin<CartItemScope> {
             this.priceOldValue = this.scope.price.get();
         }
 
-        if (this.quantityOldValue != this.scope.quantity.get().intValue()) {
-            this.quantityElm.setText(String.valueOf(this.scope.quantity.get()));
-            this.quantityOldValue = this.scope.quantity.get();
+        // Also puts back the quantity of the row when the presenter refused what was typed
+        if (!Objects.equals(this.quantityElm.getValue(), this.scope.quantity.get())) {
+            this.quantityElm.setValue(this.scope.quantity.get());
         }
     }
 
@@ -98,10 +97,19 @@ public class CartItemViewVaadin extends AbstractViewVaadin<CartItemScope> {
             pane1.addClassName("cell-3");
             pane1.setAlignItems(FlexComponent.Alignment.CENTER);
 
-            dom.span(label -> {
-                this.quantityElm = label;
-                this.quantityElm.setText(String.valueOf(this.scope.quantity.get()));
-                this.quantityOldValue = this.scope.quantity.get();
+            dom.integerField(field -> {
+                this.quantityElm = field;
+                field.addClassName("fld-quantity");
+                field.setMin(1);
+                field.setStepButtonsVisible(true);
+                field.setValue(this.scope.quantity.get());
+                // Only what the user typed or stepped: the redraw's own setValue is not a change of quantity
+                field.addValueChangeListener(e -> {
+                    if (e.isFromClient()) {
+                        safeAction("Modify quantity",
+                                () -> this.scope.onModifyQuantity.run(e.getValue()));
+                    }
+                });
             });
 
             dom.image(img -> {

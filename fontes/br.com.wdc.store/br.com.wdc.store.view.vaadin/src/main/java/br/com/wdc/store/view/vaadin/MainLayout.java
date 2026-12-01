@@ -1,17 +1,12 @@
 package br.com.wdc.store.view.vaadin;
 
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-
-import br.com.wdc.framework.commons.log.Log;
-
 import com.vaadin.flow.component.AttachEvent;
 import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.router.Route;
 
-import br.com.wdc.framework.commons.concurrent.ScheduledExecutor;
+import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.store.presentation.presenter.RootKeys;
 
 @Route("")
@@ -19,9 +14,8 @@ public class MainLayout extends Div {
 
     private static final long serialVersionUID = 4950391997168214131L;
     private static final Log LOG = Log.getLogger(MainLayout.class);
-    
-	private transient StoreVaadinApplication app;
-    private transient ScheduledExecutorService executorService;
+
+    private transient StoreVaadinApplication app;
 
     public MainLayout() {
         setSizeFull();
@@ -38,11 +32,8 @@ public class MainLayout extends Div {
         ui.getPage().addStyleSheet("styles/tokens.css");
         ui.getPage().addStyleSheet("styles/app.css");
 
-        this.executorService = Executors.newScheduledThreadPool(2);
-        ScheduledExecutor.BEAN.set(new ScheduledExecutorVaadinAdapter(this.executorService, ui));
-
-        // Try to restore application from cache (page refresh scenario)
-        // Read hash synchronously via JS, then decide whether to restore or create new
+        // A reloaded page (F5) takes back its application, found by the signed location in its address; any other
+        // page starts an application of its own
         ui.getPage().executeJs("return window.location.hash")
                 .then(String.class, hash -> {
                     if (hash != null && hash.startsWith("#") && hash.length() > 1) {
@@ -93,19 +84,13 @@ public class MainLayout extends Div {
     @Override
     protected void onDetach(DetachEvent detachEvent) {
         if (this.app != null) {
-            // Only release if not cached (cached apps will be restored on refresh)
-            if (!StoreVaadinApplication.isCached(this.app)) {
+            // Only the page that holds the application lets it go; one another page took back is that page's. A
+            // cached application waits a while for a reload to take it back.
+            if (this.app.getUI() == detachEvent.getUI() && !this.app.detached()) {
                 this.app.release();
             }
             this.app = null;
         }
-
-        if (this.executorService != null) {
-            this.executorService.shutdownNow();
-            this.executorService = null;
-        }
-
-        ScheduledExecutor.BEAN.set(null);
         super.onDetach(detachEvent);
     }
 }

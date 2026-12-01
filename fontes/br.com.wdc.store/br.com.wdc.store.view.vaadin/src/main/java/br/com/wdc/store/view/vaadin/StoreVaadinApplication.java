@@ -41,11 +41,12 @@ import br.com.wdc.store.view.vaadin.impl.cart.CartItemViewVaadin;
 import br.com.wdc.store.view.vaadin.util.I18n;
 import br.com.wdc.store.view.vaadin.util.IntentSigner;
 
-public class StoreVaadinApplication extends StoreApplication {
+public class StoreVaadinApplication extends StoreApplication implements AppCache.Cached {
 
     private static final Log LOG = Log.getLogger(StoreVaadinApplication.class);
 
-    private static final Map<String, StoreVaadinApplication> APP_CACHE = new ConcurrentHashMap<>();
+    /** The session attribute that holds its {@link AppCache}. */
+    static final String CACHE_ATTRIBUTE = AppCache.class.getName();
 
     /** The view of each scope class: the presenters', the segments' and the rows'. */
     private static final Map<Class<?>, BiFunction<StoreVaadinApplication, Scope, AbstractViewVaadin<?>>> VIEWS = Map.of(
@@ -67,8 +68,9 @@ public class StoreVaadinApplication extends StoreApplication {
     private final Map<String, AbstractViewVaadin<?>> dirtyViewMap = new ConcurrentHashMap<>();
     private final AtomicBoolean navigatingFromBrowser = new AtomicBoolean(false);
     private final IntentSigner intentSigner = new IntentSigner();
-    private String lastSignature;
     private final I18n i18n;
+    /** The applications of this one's browser session; {@code null} outside a session. */
+    private final AppCache<StoreVaadinApplication> cache;
 
     @Override
     protected Map<Integer, CubePresenter> createPresenterMap() {
@@ -83,6 +85,13 @@ public class StoreVaadinApplication extends StoreApplication {
     public StoreVaadinApplication(UI ui) {
         this.ui = ui;
         this.i18n = new I18n(localeOf(ui));
+        this.cache = cacheOf(VaadinSession.getCurrent());
+    }
+
+    /** The applications kept for {@code session}; {@code null} when there is no session or it keeps none. */
+    @SuppressWarnings("unchecked")
+    public static AppCache<StoreVaadinApplication> cacheOf(VaadinSession session) {
+        return session != null ? (AppCache<StoreVaadinApplication>) session.getAttribute(CACHE_ATTRIBUTE) : null;
     }
 
     /**
@@ -105,21 +114,31 @@ public class StoreVaadinApplication extends StoreApplication {
         return this.i18n;
     }
 
-    public static StoreVaadinApplication restoreFromCache(String signedHash) {
-        var signIdx = signedHash.lastIndexOf("sign=");
-        if (signIdx < 0) {
-            return null;
-        }
-        var sign = signedHash.substring(signIdx + 5);
-        var cached = APP_CACHE.remove(sign);
-        if (cached != null) {
+    /**
+     * The application of this browser session that signed {@code signedLocation} and no page holds now; {@code null}
+     * when there is none.
+     */
+    public static StoreVaadinApplication restoreFromCache(String signedLocation) {
+        var cache = cacheOf(VaadinSession.getCurrent());
+        var restored = cache != null ? cache.restore(signedLocation) : null;
+        if (restored != null) {
             LOG.info("Restored application from cache");
         }
-        return cached;
+        return restored;
     }
 
-    public static boolean isCached(StoreVaadinApplication app) {
-        return app.lastSignature != null && APP_CACHE.containsValue(app);
+    /**
+     * The page that held this application went away: the cache keeps it for a while, for a reload to take it back.
+     *
+     * @return whether it is kept; when not, the caller releases it
+     */
+    public boolean detached() {
+        return this.cache != null && this.cache.detached(this);
+    }
+
+    @Override
+    public boolean verify(String signedLocation) {
+        return this.intentSigner.verify(signedLocation);
     }
 
     public UI getUI() {
@@ -140,10 +159,8 @@ public class StoreVaadinApplication extends StoreApplication {
 
     @Override
     public void release() {
-        // Remove from cache on release
-        if (lastSignature != null) {
-            APP_CACHE.remove(lastSignature);
-            lastSignature = null;
+        if (this.cache != null) {
+            this.cache.remove(this);
         }
         this.dirtyViewMap.clear();
         var rootPresenter = this.getRootPresenter();
@@ -153,8 +170,9 @@ public class StoreVaadinApplication extends StoreApplication {
             if (rootView != null) {
                 rootView.release();
             }
-            rootPresenter.release();
         }
+        // Every presenter, leaf first
+        super.release();
     }
 
     // :: Views
@@ -235,13 +253,7 @@ public class StoreVaadinApplication extends StoreApplication {
             this.fragment = intentStr;
             if (!navigatingFromBrowser.get()) {
                 var signedUrl = intentSigner.sign(intentStr);
-                var newSignature = intentSigner.extractSignature(signedUrl);
-                // Update cache: remove old entry, add new
-                if (lastSignature != null) {
-                    APP_CACHE.remove(lastSignature);
-                }
-                lastSignature = newSignature;
-                APP_CACHE.put(newSignature, this);
+                this.keepUnder(signedUrl);
                 Optional.ofNullable(this.ui).ifPresent(currentUi -> {
                     currentUi.access(() -> {
                         currentUi.getPage().executeJs(
@@ -278,6 +290,15 @@ public class StoreVaadinApplication extends StoreApplication {
             LOG.error("Failed to handle browser navigation to: {}", location, e);
         } finally {
             this.navigatingFromBrowser.set(false);
+        }
+        // The address bar shows the location the browser went back or forward to
+        this.keepUnder(signedLocation);
+    }
+
+    /** Keeps this application cached under the signature of {@code signedLocation}, the one its address shows. */
+    private void keepUnder(String signedLocation) {
+        if (this.cache != null) {
+            this.cache.put(IntentSigner.extractSignature(signedLocation), this);
         }
     }
 
