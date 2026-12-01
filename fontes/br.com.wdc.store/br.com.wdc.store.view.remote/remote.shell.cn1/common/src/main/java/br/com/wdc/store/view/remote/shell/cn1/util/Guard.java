@@ -2,6 +2,7 @@ package br.com.wdc.store.view.remote.shell.cn1.util;
 
 import java.util.function.Consumer;
 
+import com.codename1.components.SpanLabel;
 import com.codename1.ui.Component;
 import com.codename1.ui.Label;
 
@@ -41,6 +42,16 @@ public final class Guard {
     }
 
     public static Consumer<String> text(Label l) {
+        return value -> {
+            String cur = l.getText();
+            if (cur == null ? value != null : !cur.equals(value)) {
+                l.setText(value);
+            }
+        };
+    }
+
+    /** The guarded setter of a {@link SpanLabel}'s text (a text that wraps). */
+    public static Consumer<String> text(SpanLabel l) {
         return value -> {
             String cur = l.getText();
             if (cur == null ? value != null : !cur.equals(value)) {

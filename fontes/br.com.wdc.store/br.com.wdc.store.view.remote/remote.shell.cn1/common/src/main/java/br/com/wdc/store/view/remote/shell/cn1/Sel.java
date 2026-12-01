@@ -36,6 +36,11 @@ public class Sel {
     public final String HERO_TITLE = "HeroTitle";
     public final String HERO_SUBTITLE = "HeroSubtitle";
 
+    // Unexpected-error banner (root view)
+    public final String ROOT_ERROR = "RootError";
+    public final String ROOT_ERROR_ICON = "RootErrorIcon";
+    public final String ROOT_ERROR_TEXT = "RootErrorText";
+
     // Connection screen (splash)
 
     public final String SPLASH_STATUS = "SplashStatus";

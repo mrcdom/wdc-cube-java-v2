@@ -190,6 +190,28 @@ HeroSubtitle {
     text-align: center;
 }
 
+// -- Unexpected-error banner (root view) --
+
+RootError {
+    background-color: $danger-bg;
+    border: 1px solid $danger-border;
+    border-radius: $radius-sm;
+    padding: 3mm 4mm;
+    margin: 4mm;
+}
+
+RootErrorIcon {
+    background-color: transparent;
+    color: $danger;
+}
+
+RootErrorText {
+    background-color: transparent;
+    color: $danger-text;
+    font-size: 3mm;
+    padding: 0 0 0 2mm;
+}
+
 // -- Connection screen (splash) --
 
 SplashStatus {

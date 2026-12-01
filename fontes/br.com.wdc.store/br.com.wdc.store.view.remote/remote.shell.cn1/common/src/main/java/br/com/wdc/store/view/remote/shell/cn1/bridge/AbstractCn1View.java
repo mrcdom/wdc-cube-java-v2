@@ -64,6 +64,14 @@ public abstract class AbstractCn1View {
     /** Syncs the widgets from the current scope (mutates, does not rebuild). */
     public abstract void doUpdate();
 
+    /**
+     * Called once when the app lets go of the view: undoes what the view hooked outside its own tree (listeners on
+     * the form, timers). Does nothing by default.
+     */
+    public void dispose() {
+        // NOOP
+    }
+
     /** Schedules a re-render of this view (single primitive; same as the SWT shell's {@code markDirty}). */
     public void update() {
         app.markDirty(this);

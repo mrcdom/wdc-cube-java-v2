@@ -10,6 +10,8 @@ import com.codename1.ui.Container;
 import com.codename1.ui.FontImage;
 import com.codename1.ui.Form;
 import com.codename1.ui.Label;
+import com.codename1.ui.events.ActionEvent;
+import com.codename1.ui.events.ActionListener;
 import com.codename1.ui.geom.Dimension;
 import com.codename1.ui.layouts.BorderLayout;
 import com.codename1.ui.layouts.FlowLayout;
@@ -67,7 +69,9 @@ public class PurchasesPanelCn1View extends AbstractCn1View {
     private int lastCapacity = -1;
     private int capacityToken;
     private int capacityRetries;
-    private boolean resizeHooked;
+    /** The form this panel listens to for resizes, and its listener; {@code null} until hooked. */
+    private Form resizeForm;
+    private final ActionListener<ActionEvent> resizeListener = e -> requestCapacityCompute();
     /** Locked height of the arrows (= box height); re-applied after each icon re-bake. */
     private int chevronH;
 
@@ -205,16 +209,25 @@ public class PurchasesPanelCn1View extends AbstractCn1View {
         requestCapacityCompute();
     }
 
-    /** Recomputes the capacity when the form changes size (registers the listener once). */
+    /** Recomputes the capacity when the form changes size (hooked once; {@link #dispose} removes the listener). */
     private void hookResize() {
-        if (resizeHooked) {
+        if (resizeForm != null) {
             return;
         }
         Form f = list.getComponentForm();
         if (f != null) {
-            f.addSizeChangedListener(e -> requestCapacityCompute());
-            resizeHooked = true;
+            f.addSizeChangedListener(resizeListener);
+            resizeForm = f;
         }
+    }
+
+    @Override
+    public void dispose() {
+        if (resizeForm != null) {
+            resizeForm.removeSizeChangedListener(resizeListener);
+            resizeForm = null;
+        }
+        capacityToken++; // a measurement still scheduled does not run
     }
 
     /** Schedules the measurement/notification with debounce — only the last one scheduled within the window runs. */
