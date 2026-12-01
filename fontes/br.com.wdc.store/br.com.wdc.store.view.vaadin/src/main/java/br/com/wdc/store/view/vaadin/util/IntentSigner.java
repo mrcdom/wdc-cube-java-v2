@@ -61,7 +61,8 @@ public class IntentSigner {
         return signedIntentStr.substring(0, separatorIdx);
     }
 
-    public String extractSignature(String signedIntentStr) {
+    /** The signature at the end of a signed location, unchecked; {@code null} when it has none. */
+    public static String extractSignature(String signedIntentStr) {
         var signIdx = signedIntentStr.lastIndexOf(SIGN_PARAM + "=");
         if (signIdx < 0) {
             return null;

@@ -123,9 +123,9 @@ public class CartViewVaadin extends AbstractViewVaadin<CartScope> {
             header.addClassName("cart-row");
             header.setWidthFull();
             header.getStyle().set("font-weight", "bold").set("color", "var(--lumo-secondary-text-color)");
-            dom.span(label -> { label.addClassName("cell-1"); label.setText("ITEM"); });
-            dom.span(label -> { label.addClassName("cell-2"); label.setText("PRICE"); });
-            dom.span(label -> { label.addClassName("cell-3"); label.setText("QUANTITY"); });
+            dom.span(label -> { label.addClassName("cell-1"); label.setText(text(StoreMessages.RECEIPT_ITEM)); });
+            dom.span(label -> { label.addClassName("cell-2"); label.setText(text(StoreMessages.RECEIPT_PRICE)); });
+            dom.span(label -> { label.addClassName("cell-3"); label.setText(text(StoreMessages.RECEIPT_QUANTITY)); });
         });
 
         dom.verticalLayout(rows -> {

@@ -1,8 +1,12 @@
 package br.com.wdc.store.view.vaadin;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
@@ -10,8 +14,7 @@ import org.eclipse.jetty.ee10.webapp.WebAppContext;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.util.resource.ResourceFactory;
 
-import com.vaadin.flow.server.VaadinServlet;
-
+import br.com.wdc.framework.commons.concurrent.ScheduledExecutor;
 import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.commons.log.Slf4jLogFactory;
 import br.com.wdc.framework.commons.util.Defer;
@@ -44,6 +47,14 @@ public class StoreVaadinMain {
         try (var cleanUp = new Defer()) {
 
             var config = StoreConfig.Internals.load(workDir);
+            String jwtSecret;
+            try {
+                jwtSecret = requireJwtSecret(StoreConfig.getJwtSecret());
+            } catch (IllegalStateException e) {
+                System.err.println(e.getMessage());
+                System.exit(2);
+                return;
+            }
 
             CryptoProvider.BEAN.set(new JceCryptoProvider());
             cleanUp.push(() -> CryptoProvider.BEAN.set(null));
@@ -64,6 +75,17 @@ public class StoreVaadinMain {
                 command.run();
             }
 
+            // One executor for every page: a task runs in the UI that scheduled it (ScheduledExecutorVaadinAdapter)
+            var executorService = Executors.newScheduledThreadPool(2, Thread.ofVirtual().factory());
+            ScheduledExecutor.BEAN.set(new ScheduledExecutorVaadinAdapter(executorService));
+            cleanUp.push(() -> {
+                executorService.shutdownNow();
+                ScheduledExecutor.BEAN.set(null);
+            });
+
+            // The sign-in through the authentication service: SCRAM, with a wait per account after failures
+            StoreRepositoryBootstrap.initializeSecurity(jwtSecret, cleanUp);
+
             LOG.info("Backend initialized with database {}", db.url());
 
             var port = config.getInt("server.port", 8090);
@@ -75,7 +97,10 @@ public class StoreVaadinMain {
             webapp.setContextPath("/");
 
             // Empty WAR: the classes come from the classpath, not from a WEB-INF
-            var webRoot = Files.createTempDirectory("vaadin-war");
+            var webRoot = Files.createTempDirectory(StoreConfig.getTempDir(), "vaadin-war");
+            cleanUp.push(() -> deleteTree(webRoot));
+            // the folder stays empty: this also removes it when the process is stopped by a signal
+            webRoot.toFile().deleteOnExit();
             webapp.setWar(webRoot.toString());
 
             // Scans only the Vaadin/Flow/Atmosphere JARs and this module's location (target/classes or the
@@ -107,7 +132,7 @@ public class StoreVaadinMain {
             webapp.setBaseResource(ResourceFactory.combine(resourceBases));
 
             // Register VaadinServlet programmatically
-            var servlet = new ServletHolder("vaadin", VaadinServlet.class);
+            var servlet = new ServletHolder("vaadin", new StoreVaadinServlet(executorService));
             servlet.setInitOrder(1);
             servlet.setInitParameter("pushmode", "automatic");
             webapp.addServlet(servlet, "/*");
@@ -118,6 +143,28 @@ public class StoreVaadinMain {
 
             LOG.info("Vaadin application started on http://localhost:{}", port);
             server.join();
+        }
+    }
+
+    /** The JWT secret of the configuration; the host does not start without one, as the backend does not. */
+    static String requireJwtSecret(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "security.jwt.secret is missing in config/application.toml: the sign-in needs it");
+        }
+        return secret;
+    }
+
+    private static void deleteTree(Path root) {
+        if (!Files.exists(root)) {
+            return;
+        }
+        try (var paths = Files.walk(root)) {
+            for (var path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 }

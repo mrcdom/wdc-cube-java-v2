@@ -26,11 +26,12 @@ The `IntentSigner` class generates and validates signatures using Base62, ensuri
 
 When F5 is pressed, the complete application state is preserved:
 
-1. `StoreVaadinApplication` keeps a static `APP_CACHE` (ConcurrentHashMap) indexed by the URL signature
-2. In `MainLayout`'s `onAttach`, if there is a cache entry for the current signature:
+1. Each browser session keeps its applications in an `AppCache` (a session attribute, set up by `StoreVaadinServlet`), each under the signature of the location its tab's address shows; it is re-keyed on every navigation, browser Back/Forward included
+2. In `MainLayout`'s `onAttach`, the application under the current signature is taken back only when the whole signed location verifies with that application's key and no other page holds it (a duplicated tab, or the link opened elsewhere, starts an application of its own):
    - The presenters are preserved (they hold the business state)
    - Only the Vaadin components are recreated via `view.recreate()`
    - The navigation hierarchy is rebuilt via `go(location)`
+3. An application whose page went away waits 30 seconds for a reload to take it back, and is released after that; the ones left when the session ends are released with it
 
 ### Native Vaadin components
 
@@ -93,7 +94,9 @@ graph TD
         MainLayout["MainLayout.java<br/><small>@Route</small>"]
         AppShell["AppShell.java<br/><small>@Push + Lumo theme</small>"]
         AbstractV["AbstractViewVaadin.java<br/><small>Base view: redraw, viewOf, release</small>"]
-        SchedAdapter["ScheduledExecutorVaadinAdapter.java"]
+        SchedAdapter["ScheduledExecutorVaadinAdapter.java<br/><small>One executor; a task runs in the UI that scheduled it</small>"]
+        AppCacheN["AppCache.java<br/><small>A session's applications, for F5</small>"]
+        Servlet["StoreVaadinServlet.java<br/><small>AppCache per session</small>"]
 
         subgraph Util["util/"]
             VaadinDom["VaadinDom.java<br/><small>Fluent DSL</small>"]
@@ -307,18 +310,18 @@ In Vaadin's server-side model, pressing F5 makes the browser destroy the WebSock
 sequenceDiagram
     participant B as Browser
     participant S as MainLayout (onAttach)
-    participant C as APP_CACHE
+    participant C as AppCache (of the session)
     participant A as StoreVaadinApplication
 
-    B->>S: F5 → new session with signed hash
+    B->>S: F5 → new UI with signed hash
     S->>C: restoreFromCache(signedHash)
-    C-->>S: preserved application (Presenters + scopes)
+    C-->>S: preserved application (Presenters + scopes), if the hash verifies and no page holds it
     S->>A: reattach(newUI, newRootContainer)
     A->>A: view.recreate() on all views
     Note over A: Presenters kept, only Vaadin components recreated
 ```
 
-- The `APP_CACHE` (static ConcurrentHashMap) stores the application indexed by the URL's HMAC signature
+- The session's `AppCache` stores each application under the HMAC signature of its current URL; a restore verifies the whole signed location with the application's key and is refused while another page holds the application
 - On `reattach`, each view runs `recreate()` — it resets the `notRendered` flag and creates new Vaadin components
 - The Presenters and their scopes are preserved intact
 

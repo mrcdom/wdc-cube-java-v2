@@ -413,6 +413,10 @@ html, body {
     max-width: 120px;
 }
 
+.cart-row .fld-quantity {
+    max-width: 120px;
+}
+
 .product-form .description {
     padding: var(--lumo-space-xs) 0;
     line-height: var(--lumo-line-height-m);
