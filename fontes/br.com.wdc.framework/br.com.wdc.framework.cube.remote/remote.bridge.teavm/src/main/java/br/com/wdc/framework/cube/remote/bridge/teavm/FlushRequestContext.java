@@ -34,6 +34,8 @@ public class FlushRequestContext {
     /** Set while the page reloads because the host refused its session (4001), until a handshake is answered. */
     private static final String RELOADED_FOR_4001 = "reloaded_for_4001";
     private static final int CLOSE_UNSUPPORTED_PROTOCOL = 4002;
+    /** Another tab or window took the session over: this page stops, and does not reconnect. */
+    private static final int CLOSE_SESSION_REPLACED = 4004;
 
     /** Where the current connection is (docs/bridge-skeleton-protocol.md §7.3). */
     private enum Phase {
@@ -242,12 +244,31 @@ public class FlushRequestContext {
 
         Console.log("WebSocket opening: " + url);
 
-        socket = createWebSocket(url);
-        setupWebSocket(socket,
-                (JsRunnable) this::handleOpen,
-                (JsIntConsumer) this::handleClose,
-                (JsRunnable) this::handleError,
-                (JsStringConsumer) this::handleMessage);
+        var opened = createWebSocket(url);
+        socket = opened;
+        // What a connection this bridge let go of already says — a late close, an error after the close — is about no
+        // page: only the current connection's events are handled
+        setupWebSocket(opened,
+                (JsRunnable) () -> {
+                    if (opened == socket) {
+                        handleOpen();
+                    }
+                },
+                (JsIntConsumer) code -> {
+                    if (opened == socket) {
+                        handleClose(code);
+                    }
+                },
+                (JsRunnable) () -> {
+                    if (opened == socket) {
+                        handleError();
+                    }
+                },
+                (JsStringConsumer) data -> {
+                    if (opened == socket) {
+                        handleMessage(data);
+                    }
+                });
     }
 
     public void close() {
@@ -338,6 +359,14 @@ public class FlushRequestContext {
     /** The host does not speak this client's protocol version: no reconnection; the user is told to reload. */
     private void outdated() {
         Console.warn("[FlushRequestContext] the host refused protocol " + Handshake.PROTOCOL + ": the page is out of date");
+        stop(false);
+    }
+
+    /**
+     * Stops for good — no reconnection — and tells the user to reload: the host refused this client's protocol version,
+     * or ({@code replaced}) another tab or window took the session over.
+     */
+    private void stop(boolean replaced) {
         phase = Phase.OUTDATED;
         var closing = socket;
         socket = null;
@@ -355,7 +384,7 @@ public class FlushRequestContext {
         userRequestIds.clear();
         setSubmitting(false);
         app.reconnectController.close();
-        app.showOutdated();
+        app.showOutdated(replaced);
     }
 
     private void handleClose(int code) {
@@ -365,6 +394,11 @@ public class FlushRequestContext {
         }
         if (code == CLOSE_UNSUPPORTED_PROTOCOL) {
             outdated();
+            return;
+        }
+        if (code == CLOSE_SESSION_REPLACED) {
+            Console.warn("[FlushRequestContext] another tab or window took the session over");
+            stop(true);
             return;
         }
         if (code == CLOSE_RELOAD_REQUIRED) {

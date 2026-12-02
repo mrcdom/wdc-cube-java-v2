@@ -47,6 +47,8 @@
   "connection.reconnectingInSeconds": "Reconectando em {seconds}s...",
   "connection.reconnectingInMinutes": "Reconectando em {minutes}min {seconds}s...",
   "connection.outdatedPage": "Esta página está desatualizada. Recarregue-a para continuar.",
+  "connection.replacedApp": "Esta sessão foi aberta em outro lugar. Reinicie o aplicativo para continuar aqui.",
+  "connection.replacedPage": "Esta página foi aberta em outra aba ou janela. Recarregue-a para continuar aqui.",
   "connection.outdatedApp": "Este aplicativo está desatualizado. Atualize-o para se conectar ao servidor.",
   "format.date": "dd/MM/yyyy",
   "format.dateTime": "dd/MM/yyyy HH:mm",

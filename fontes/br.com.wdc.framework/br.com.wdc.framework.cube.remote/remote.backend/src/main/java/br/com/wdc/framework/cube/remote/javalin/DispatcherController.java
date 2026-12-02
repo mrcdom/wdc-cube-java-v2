@@ -41,6 +41,7 @@ public final class DispatcherController {
     private static final int CLOSE_SESSION_INVALID = 4001;
     private static final int CLOSE_UNSUPPORTED_PROTOCOL = 4002;
     private static final int CLOSE_CAPACITY_EXCEEDED = 4003;
+    private static final int CLOSE_SESSION_REPLACED = 4004;
 
     /** The versions of the remote protocol this host speaks. */
     public static final int PROTOCOL = 1;
@@ -91,7 +92,7 @@ public final class DispatcherController {
             String sessionId = ctx.pathParam("id");
             // The connection takes the session's handler over in the same step that finds it: a close of the previous
             // connection, coming at the same time, then sees it superseded and leaves the handler in place
-            var replaced = new String[1];
+            var replaced = new WsContext[1];
             Handler handler = activeHandlers.compute(sessionId, (id, current) -> {
                 var taken = current != null ? current : new Handler(id, security, registry);
                 replaced[0] = taken.takeOver(ctx);
@@ -175,10 +176,10 @@ public final class DispatcherController {
          * check ({@link #handshake}), so a handshake of the connection replaced, still under way, never puts its key or
          * its socket in place of this one's.
          *
-         * @return the id of the connection it replaced, or {@code null}
+         * @return the connection it replaced, or {@code null}
          */
-        synchronized String takeOver(WsConnectContext ctx) {
-            var previous = this.activeWsSessionId;
+        synchronized WsContext takeOver(WsConnectContext ctx) {
+            var previous = this.wsSession;
             this.activeWsSessionId = ctx.sessionId();
             this.wsSession = ctx;
             this.channelKey = null;
@@ -188,15 +189,23 @@ public final class DispatcherController {
         /**
          * The session lets go of the connection a newer one replaced: what is written goes to no dead or stale socket,
          * and with no socket the session expires as one whose client went away — unless the new connection's handshake
-         * attaches it first.
+         * attaches it first. The replaced connection is closed with {@code 4004 session_replaced}: a page still open
+         * on it (a duplicated tab) stops and tells its user, instead of staying silently frozen — and does not reconnect,
+         * which would take the session back from the other.
          */
-        void letGoOfReplaced(String replacedWsId) {
-            if (replacedWsId == null) {
+        void letGoOfReplaced(WsContext replaced) {
+            if (replaced == null) {
                 return;
             }
             RemoteApplication app = registry.get(appId);
             if (app != null) {
-                app.detachWsSession(replacedWsId);
+                app.detachWsSession(replaced.sessionId());
+            }
+            try {
+                replaced.closeSession(CLOSE_SESSION_REPLACED, "session_replaced");
+            } catch (Exception alreadyClosed) {
+                LOG.debug("The replaced connection of session {} was closed already",
+                        RemoteAppSecurity.logName(appId));
             }
         }
 

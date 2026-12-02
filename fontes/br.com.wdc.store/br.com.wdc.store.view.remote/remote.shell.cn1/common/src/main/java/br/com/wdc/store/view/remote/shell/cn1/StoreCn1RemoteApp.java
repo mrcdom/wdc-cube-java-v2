@@ -130,7 +130,9 @@ public class StoreCn1RemoteApp extends Lifecycle {
     private void startConnect() {
         showSplash(false, Texts.text(StoreMessages.CN1_CONNECTING), null);
         session = new BridgeSession(baseUrl, this::onPush,
-                () -> showSplash(true, Texts.text(StoreMessages.CONNECTION_OUTDATED_APP), null),
+                () -> showSplash(true, Texts.text(session.isReplaced()
+                        ? StoreMessages.CONNECTION_REPLACED_APP
+                        : StoreMessages.CONNECTION_OUTDATED_APP), null),
                 new BridgeSession.ConnectionListener() {
                     @Override
                     public void onDisconnected(int attempt, long delayMs) {

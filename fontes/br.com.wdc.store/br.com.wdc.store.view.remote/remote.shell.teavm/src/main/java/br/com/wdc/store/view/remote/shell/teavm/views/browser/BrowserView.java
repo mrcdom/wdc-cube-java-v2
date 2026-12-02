@@ -73,7 +73,7 @@ public class BrowserView extends AbstractRemoteView {
         // @formatter:off
         return div(Sel.CONTAINER).children(
           div(submitting ? Sel.LOADING_BAR : Sel.HIDDEN),
-          outdated ? renderOutdatedAlert() : null,
+          outdated ? renderOutdatedAlert(scope.getBoolean(ScopeCoordinator.REPLACED_FIELD)) : null,
           errorCause != null ? renderConnectionAlert(scope.getInt("error.delay")) : null,
           scope.getInt("alertId") != 0 ? renderAppAlert(scope.getInt("alertId"), alertArgs(scope.getValues().get("alertArgs"))) : null,
           slot(Sel.CONTENT, contentEl));
@@ -108,13 +108,18 @@ public class BrowserView extends AbstractRemoteView {
         // @formatter:on
     }
 
-    /** The host refused this page's protocol version: it does not reconnect, and its OK reloads the page. */
-    private VNode renderOutdatedAlert() {
+    /**
+     * The page stopped — the host refused its protocol version, or ({@code replaced}) another tab or window took its
+     * session over: it does not reconnect, and its OK reloads the page.
+     */
+    private VNode renderOutdatedAlert(boolean replaced) {
         // @formatter:off
         return div("alert-error").style("margin:16px").children(
           div().style("flex:1").children(
             div("font-bold text-sm").style("color:var(--app-error-text)").text(I18n.text(StoreMessages.ALERT_TITLE)),
-            span("text-sm").style("color:var(--app-error-text)").text(I18n.text(StoreMessages.CONNECTION_OUTDATED_PAGE))),
+            span("text-sm").style("color:var(--app-error-text)").text(I18n.text(replaced
+                    ? StoreMessages.CONNECTION_REPLACED_PAGE
+                    : StoreMessages.CONNECTION_OUTDATED_PAGE))),
           span("text-sm font-medium cursor-pointer ml-4")
             .style("color:var(--app-accent)")
             .text(I18n.text(StoreMessages.ALERT_OK))

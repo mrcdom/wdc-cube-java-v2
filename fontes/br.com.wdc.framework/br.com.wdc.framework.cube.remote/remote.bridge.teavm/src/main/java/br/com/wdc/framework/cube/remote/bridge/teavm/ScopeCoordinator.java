@@ -48,6 +48,8 @@ public class ScopeCoordinator {
      * page.
      */
     public static final String OUTDATED_FIELD = "error.outdated";
+    /** Set with {@link #OUTDATED_FIELD} when the bridge stopped because another tab or window took the session over. */
+    public static final String REPLACED_FIELD = "error.replaced";
 
     /** A default text for a shell to tell the user when the host refused the protocol version. */
     public static final String OUTDATED_MESSAGE = "This page is out of date. Reload it to continue.";
@@ -257,16 +259,18 @@ public class ScopeCoordinator {
     }
 
     /**
-     * Shows that the page is out of date: sets {@link #OUTDATED_FIELD} on the Browser View, whose view is created if
-     * the host never sent its scope (a refusal comes before any scope).
+     * Shows that the page must be reloaded: sets {@link #OUTDATED_FIELD} on the Browser View — and
+     * {@link #REPLACED_FIELD} when another tab or window took the session over — whose view is created if the host
+     * never sent its scope (a refusal comes before any scope).
      */
-    void showOutdated() {
+    void showOutdated(boolean replaced) {
         var scope = viewMap.get(BROWSER_VSID);
         var values = scope.getValues();
         values.remove("error.cause");
         values.remove("error.numAttempt");
         values.remove("error.delay");
         values.put(OUTDATED_FIELD, true);
+        values.put(REPLACED_FIELD, replaced);
         ensureViewInstance(BROWSER_VSID);
         scope.forceUpdate();
     }

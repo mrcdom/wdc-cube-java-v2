@@ -42,6 +42,8 @@ public final class StoreMessages {
     public static final String CONNECTION_RECONNECTING_IN_MINUTES = "connection.reconnectingInMinutes";
     public static final String CONNECTION_RECONNECTING_IN_SECONDS = "connection.reconnectingInSeconds";
     public static final String CONNECTION_RECONNECTING_NOW = "connection.reconnectingNow";
+    public static final String CONNECTION_REPLACED_APP = "connection.replacedApp";
+    public static final String CONNECTION_REPLACED_PAGE = "connection.replacedPage";
     public static final String CONNECTION_RETRY_NOW = "connection.retryNow";
     public static final String ERROR_ACCESS_DENIED = "error.accessDenied";
     public static final String ERROR_CART_EMPTY_PURCHASE = "error.cart.emptyPurchase";
@@ -140,6 +142,8 @@ public final class StoreMessages {
         enus.put(CONNECTION_RECONNECTING_IN_MINUTES, "Reconnecting in {minutes}m {seconds}s...");
         enus.put(CONNECTION_RECONNECTING_IN_SECONDS, "Reconnecting in {seconds}s...");
         enus.put(CONNECTION_RECONNECTING_NOW, "Reconnecting now...");
+        enus.put(CONNECTION_REPLACED_APP, "This session was opened somewhere else. Restart the app to continue here.");
+        enus.put(CONNECTION_REPLACED_PAGE, "This page was opened in another tab or window. Reload it to continue here.");
         enus.put(CONNECTION_RETRY_NOW, "Retry now");
         enus.put(ERROR_ACCESS_DENIED, "Access denied: {reason}");
         enus.put(ERROR_CART_EMPTY_PURCHASE, "The cart must have at least one item to complete a purchase.");
@@ -235,6 +239,8 @@ public final class StoreMessages {
         ptbr.put(CONNECTION_RECONNECTING_IN_MINUTES, "Reconectando em {minutes}min {seconds}s...");
         ptbr.put(CONNECTION_RECONNECTING_IN_SECONDS, "Reconectando em {seconds}s...");
         ptbr.put(CONNECTION_RECONNECTING_NOW, "Reconectando agora...");
+        ptbr.put(CONNECTION_REPLACED_APP, "Esta sess\u00e3o foi aberta em outro lugar. Reinicie o aplicativo para continuar aqui.");
+        ptbr.put(CONNECTION_REPLACED_PAGE, "Esta p\u00e1gina foi aberta em outra aba ou janela. Recarregue-a para continuar aqui.");
         ptbr.put(CONNECTION_RETRY_NOW, "Tentar agora");
         ptbr.put(ERROR_ACCESS_DENIED, "Acesso negado: {reason}");
         ptbr.put(ERROR_CART_EMPTY_PURCHASE, "O carrinho precisa ter pelo menos um item para concluir a compra.");

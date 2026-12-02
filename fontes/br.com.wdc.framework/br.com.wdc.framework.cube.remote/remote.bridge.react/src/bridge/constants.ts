@@ -17,3 +17,6 @@ export const ON_ALERT_OK = 1
 
 /** The default alert when the host refuses this bridge's protocol version. */
 export const OUTDATED_MESSAGE = "This page is out of date. Reload it to continue."
+
+/** The default alert when the session was opened in another tab or window, which took its connection over. */
+export const REPLACED_MESSAGE = "This page was opened in another tab or window. Reload it to continue here."

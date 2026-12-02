@@ -225,6 +225,15 @@ export class FlushRequestContext {
     }
 
     socket.onclose = (event: CloseEvent) => {
+      if (this.socket !== socket) {
+        return // a connection this bridge let go of already: what the host says on it is about no page
+      }
+      if (event.code === 4004) {
+        // another tab or window took the session over: stop, and do not reconnect, which would take it back
+        this.markOutdated(true)
+        handleDisconnect(event)
+        return
+      }
       if (event.code === 4001) {
         // Session rejected by the server (reload_required): discard the stored app_id before reloading — otherwise
         // the reload reconnects with the same invalid id. If the new page's session is refused too, before any
@@ -345,8 +354,11 @@ export class FlushRequestContext {
     }
   }
 
-  /** The host refused this bridge's protocol version: stop, never reconnect, and tell the user. */
-  private markOutdated() {
+  /**
+   * Stop, never reconnect, and tell the user: the host refused this bridge's protocol version, or (`replaced`) another
+   * tab or window took the session over.
+   */
+  private markOutdated(replaced = false) {
     if (this.outdated) {
       return
     }
@@ -357,7 +369,7 @@ export class FlushRequestContext {
     this.userRequestIds.clear()
     this.stopSubmitting()
     this.app.reconnectController.close()
-    this.app.showOutdated()
+    this.app.showOutdated(replaced)
   }
 
   close() {

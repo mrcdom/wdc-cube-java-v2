@@ -39,7 +39,7 @@ import io.javalin.Javalin;
 /**
  * The life of a remote session across its connections, over a real WebSocket: a session is never left held by a
  * connection that is gone, the message it is made from is answered, and a connection that takes it over gets every live
- * view.
+ * view, while the one it replaced is closed with {@code 4004}.
  */
 public class RemoteSessionLifecycleTest {
 
@@ -199,7 +199,6 @@ public class RemoteSessionLifecycleTest {
         var second = open(appId); // takes the session over, and never says anything
         waitUntil("the first one is let go of", () -> registry.get(appId)
                 .getWsSession() == null);
-        first.close();
         second.close();
 
         waitUntil("the session is released", () -> registry.get(appId) == null);
@@ -225,7 +224,8 @@ public class RemoteSessionLifecycleTest {
         var app = registry.get(appId);
         assertNotNull(app);
         assertNotNull("attached to the new connection", app.getWsSession());
-        first.close();
+        assertEquals("the replaced connection is told so, and closed", 4004, first.closed.get(5, TimeUnit.SECONDS)
+                .intValue());
         second.close();
         waitUntil("released once its last connection closed", () -> registry.get(appId) == null);
         assertNull(registry.get(appId));

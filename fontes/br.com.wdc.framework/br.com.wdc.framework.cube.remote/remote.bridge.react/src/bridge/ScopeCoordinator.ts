@@ -3,7 +3,7 @@ import * as LangUtils from "../utils/LangUtils"
 import CookieConstructor from "universal-cookie"
 
 import { SecretValue, type BrowserScope, type FormMapType, type IViewFactory } from "./types"
-import { CAUTHED, BROWSER_VSID, ON_ALERT_OK, OUTDATED_MESSAGE } from "./constants"
+import { CAUTHED, BROWSER_VSID, ON_ALERT_OK, OUTDATED_MESSAGE, REPLACED_MESSAGE } from "./constants"
 import type { ChannelCrypto } from "./ChannelCrypto"
 import { ViewScope } from "./ViewScope"
 import { DataSecurity } from "./DataSecurity"
@@ -18,6 +18,11 @@ const Cookie = new CookieConstructor()
 export type BridgeOptions = {
   /** The alert shown when the host refuses this bridge's protocol version; its OK reloads the page. */
   outdatedMessage?: string
+  /**
+   * The alert shown when the session was opened in another tab or window, which took its connection over (close
+   * 4004); its OK reloads the page.
+   */
+  replacedMessage?: string
   /** The channel cryptography; by default Web Crypto when the context has it, otherwise a pure JS one. */
   channelCrypto?: ChannelCrypto
 }
@@ -47,11 +52,13 @@ export class ScopeCoordinator {
   readonly reconnectController: ReconnectController
   readonly viewGarbageCollector: ViewGarbageCollector
   private readonly outdatedMessage: string
+  private readonly replacedMessage: string
   private readonly storagesReady: Promise<void>
 
   constructor(syncNamespace: string, options: BridgeOptions = {}) {
     this.dataSecurity = new DataSecurity(options.channelCrypto)
     this.outdatedMessage = options.outdatedMessage ?? OUTDATED_MESSAGE
+    this.replacedMessage = options.replacedMessage ?? REPLACED_MESSAGE
 
     this.viewMap.set(BROWSER_VSID, new ViewScope(BROWSER_VSID))
 
@@ -255,8 +262,11 @@ export class ScopeCoordinator {
     this.contextExchanger.open(this.reconnectController.url)
   }
 
-  /** The host refused this bridge's protocol version: the browser view alerts that the page is out of date. */
-  showOutdated() {
+  /**
+   * The bridge stopped: the host refused its protocol version, or another tab took its session over. The browser view
+   * alerts that the page must be reloaded, saying why.
+   */
+  showOutdated(replaced = false) {
     const view = this.viewMap.get(BROWSER_VSID)
     if (!view) {
       return
@@ -266,7 +276,7 @@ export class ScopeCoordinator {
     scope.error = undefined
     scope.submitting = false
     scope.alertId = -1
-    scope.alertArgs = [this.outdatedMessage]
+    scope.alertArgs = [replaced ? this.replacedMessage : this.outdatedMessage]
     view.forceUpdate()
   }
 

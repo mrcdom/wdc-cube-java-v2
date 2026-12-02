@@ -21,7 +21,10 @@ import PurchasesPanel from "./views/home/PurchasesPanel"
 
 document.documentElement.lang = LANGUAGE
 
-bridge.configure("~rr:", { outdatedMessage: t("connection.outdatedPage") })
+bridge.configure("~rr:", {
+  outdatedMessage: t("connection.outdatedPage"),
+  replacedMessage: t("connection.replacedPage"),
+})
 
 bridge.registerComponents(
   BrowserView,

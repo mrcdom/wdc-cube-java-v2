@@ -76,6 +76,12 @@ public final class BridgeSession {
     /** Close code of a session id the host does not accept (forged, or the session is gone). */
     public static final int CLOSE_SESSION_INVALID = 4001;
 
+    /**
+     * Close code of a session another client took over: this one stops, as when out of date, and does not reconnect,
+     * which would take the session back.
+     */
+    public static final int CLOSE_SESSION_REPLACED = 4004;
+
     /** What the shell is told about the connection, on the EDT. */
     public interface ConnectionListener {
         /** The connection dropped; the next attempt is in {@code delayMs}. */
@@ -99,7 +105,10 @@ public final class BridgeSession {
     private final String base;     // e.g.: http://localhost:8080
     private final String wsBase;   // e.g.: ws://localhost:8080
     private final Listener listener;
-    /** Runs on the EDT, once, when the host refuses this client's protocol version. */
+    /**
+     * Runs on the EDT, once, when the session stops for good: the host refused this client's protocol version, or
+     * another client took the session over ({@link #isReplaced}).
+     */
     private final Runnable onOutdated;
     private final ConnectionListener connectionListener;
     /** Consecutive failed attempts; back to 0 when a handshake is answered. */
@@ -120,6 +129,7 @@ public final class BridgeSession {
     /** Messages that wait for a connection (EDT): submitted before the bootstrap message, or whose send failed. */
     private final List<Map<String, Object>> pending = new ArrayList<>();
     private volatile boolean outdated;
+    private volatile boolean replaced;
     private String uri = "";
     private long requestCounter = 0;
     private Timer pinger;
@@ -182,6 +192,9 @@ public final class BridgeSession {
                     }
                     stopPinging();
                     if (code == CLOSE_UNSUPPORTED_PROTOCOL) {
+                        markOutdated();
+                    } else if (code == CLOSE_SESSION_REPLACED) {
+                        replaced = true;
                         markOutdated();
                     } else {
                         scheduleReconnect(code == CLOSE_SESSION_INVALID);
@@ -310,9 +323,17 @@ public final class BridgeSession {
         });
     }
 
-    /** Whether the host refused this client's protocol version: the app is out of date and does not reconnect. */
+    /**
+     * Whether the session stopped for good — the host refused this client's protocol version, or another client took
+     * the session over: it does not reconnect.
+     */
     public boolean isOutdated() {
         return outdated;
+    }
+
+    /** Whether the session stopped because another client took it over (close {@value #CLOSE_SESSION_REPLACED}). */
+    public boolean isReplaced() {
+        return replaced;
     }
 
     /** Sends the keep-alive on the EDT, like every other message, while the socket is open. */
