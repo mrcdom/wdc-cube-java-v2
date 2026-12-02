@@ -30,7 +30,7 @@ public class RestAuthenticationService implements AuthenticationService {
 		this.storage = storage;
 		this.authClient = new RestAuthClient(transport);
 		transport.setAccessTokenSupplier(authClient::accessToken);
-		transport.setSessionRenewer(authClient::renew); // an expired access token is renewed, and the call repeated
+		transport.setSessionRenewer(this::renewAfter); // an expired access token is renewed, and the call repeated
 	}
 
 	/**
@@ -39,7 +39,7 @@ public class RestAuthenticationService implements AuthenticationService {
 	 *
 	 * @return the refresh result, or {@code null} if there is no saved session or the refresh fails
 	 */
-	public AuthResult tryRestore() {
+	public synchronized AuthResult tryRestore() {
 		var savedRefreshToken = storage.secure().get(KEY_REFRESH_TOKEN);
 		if (savedRefreshToken == null) {
 			return null;
@@ -53,13 +53,27 @@ public class RestAuthenticationService implements AuthenticationService {
 		return result;
 	}
 
+	/**
+	 * Renews the session for a call refused with the access token {@code refused}, keeping the renewed tokens as a
+	 * sign-in does. One renewal at a time, with the sign-in, the renewal and the sign-out: a call refused while another
+	 * renewed finds a new token already, and a renewal that comes after the sign-out finds no session.
+	 */
+	private synchronized boolean renewAfter(String refused) {
+		var current = authClient.accessToken();
+		if (current != null && !current.equals(refused)) {
+			return true; // renewed meanwhile
+		}
+		var refreshToken = authClient.refreshToken();
+		return refreshToken != null && refresh(refreshToken) != null;
+	}
+
 	@Override
 	public ChallengeResult challenge(String userName) {
 		return AuthJson.readChallenge(transport.postJsonPublic("/api/auth/challenge", AuthJson.challengeRequest(userName)));
 	}
 
 	@Override
-	public AuthResult login(String userName, String proof, String nonce) {
+	public synchronized AuthResult login(String userName, String proof, String nonce) {
 		String responseJson;
 		try {
 			responseJson = transport.postJsonPublic("/api/auth/login", AuthJson.loginRequest(userName, proof, nonce));
@@ -87,7 +101,7 @@ public class RestAuthenticationService implements AuthenticationService {
 	}
 
 	@Override
-	public AuthResult refresh(String refreshToken) {
+	public synchronized AuthResult refresh(String refreshToken) {
 		if (refreshToken == null) {
 			return null;
 		}
@@ -118,7 +132,7 @@ public class RestAuthenticationService implements AuthenticationService {
 	}
 
 	@Override
-	public void logout(String refreshToken) {
+	public synchronized void logout(String refreshToken) {
 		if (refreshToken != null) {
 			try {
 				transport.postJsonPublic("/api/auth/logout", AuthJson.refreshRequest(refreshToken));
@@ -148,7 +162,7 @@ public class RestAuthenticationService implements AuthenticationService {
 	}
 
 	@Override
-	public AuthResult loginWithPersistentToken(String persistentToken) {
+	public synchronized AuthResult loginWithPersistentToken(String persistentToken) {
 		// For REST clients the "persistent token" stored by LoginPresenter is the
 		// refresh token. Delegate to refresh() to obtain a fresh access token.
 		var result = refresh(persistentToken);

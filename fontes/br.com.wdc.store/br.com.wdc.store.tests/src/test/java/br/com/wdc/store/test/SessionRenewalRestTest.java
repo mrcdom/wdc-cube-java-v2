@@ -49,9 +49,9 @@ public class SessionRenewalRestTest {
         var token = new AtomicReference<>(expired(auth.accessToken()));
         var renewals = new AtomicInteger();
         transport.setAccessTokenSupplier(token::get);
-        transport.setSessionRenewer(() -> {
+        transport.setSessionRenewer(refused -> {
             renewals.incrementAndGet();
-            if (!auth.renew()) {
+            if (!auth.renew(refused)) {
                 return false;
             }
             token.set(auth.accessToken());
@@ -74,9 +74,9 @@ public class SessionRenewalRestTest {
         auth.logout();
         var renewals = new AtomicInteger();
         transport.setAccessTokenSupplier(() -> expired);
-        transport.setSessionRenewer(() -> {
+        transport.setSessionRenewer(refused -> {
             renewals.incrementAndGet();
-            return auth.renew();
+            return auth.renew(refused);
         });
         var users = new HttpUserRepository(transport, new UserCodec());
 
@@ -106,7 +106,85 @@ public class SessionRenewalRestTest {
         assertEquals(200, refresh(auth.refreshToken()).statusCode());
     }
 
+    /**
+     * Calls refused together with the same expired token renew the session once: the others find the new token and are
+     * repeated with it — none renews with the refresh token already spent, and fails.
+     */
+    @Test
+    public void callsRefusedTogether_renewTheSessionOnce() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            var transport = new OkHttpTransport(env.baseUrl());
+            var auth = new RestAuthClient(transport);
+            auth.login("admin", "admin");
+            var spent = auth.refreshToken();
+            expire(auth);
+            transport.setAccessTokenSupplier(auth::accessToken);
+            transport.setSessionRenewer(auth::renew);
+            var users = new HttpUserRepository(transport, new UserCodec());
+
+            var start = new java.util.concurrent.CountDownLatch(1);
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+                var calls = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+                for (int i = 0; i < 4; i++) {
+                    calls.add(pool.submit(() -> {
+                        start.await();
+                        return users.count(new UserCriteria());
+                    }));
+                }
+                start.countDown();
+                for (var call : calls) {
+                    assertTrue(call.get() > 0);
+                }
+            }
+            assertEquals("renewed once: the first refresh token is spent", 401, refresh(spent).statusCode());
+        }
+    }
+
+    /**
+     * A renewal by the transport keeps the renewed refresh token where a sign-in keeps it: a session restored later
+     * (the app started again) uses the live one, not the one spent.
+     */
+    @Test
+    public void aRenewalByTheTransport_keepsTheNewRefreshToken() throws Exception {
+        var transport = new OkHttpTransport(env.baseUrl());
+        var storage = new br.com.wdc.framework.commons.storage.InMemoryClientStorage();
+        var service = new br.com.wdc.store.persistence.client.RestAuthenticationService(transport, storage);
+        var challenge = service.challenge("admin");
+        var response = new br.com.wdc.framework.domain.security.Scram(
+                new br.com.wdc.framework.domain.security.JceCryptoProvider()).respond("admin", "admin", challenge);
+        assertNotNull(service.login("admin", response.proof(), challenge.nonce()));
+        var signedIn = storage.secure()
+                .get("auth.refreshToken");
+
+        var client = (RestAuthClient) field(service, "authClient");
+        expire(client);
+        assertTrue(new HttpUserRepository(transport, new UserCodec()).count(new UserCriteria()) > 0);
+
+        var kept = storage.secure()
+                .get("auth.refreshToken");
+        assertNotNull(kept);
+        assertTrue("the renewed one", !kept.equals(signedIn));
+        assertEquals(client.refreshToken(), kept);
+        assertNotNull("a later start restores the session with it", service.tryRestore());
+    }
+
     // -------------------------------------------------------------------------
+
+    /** The client's access token becomes its own, already expired: its next call is refused with 401. */
+    private static void expire(RestAuthClient auth) throws Exception {
+        var setTokens = RestAuthClient.class.getDeclaredMethod("setTokens", String.class, String.class, String.class,
+                long.class);
+        setTokens.setAccessible(true);
+        setTokens.invoke(auth, expired(auth.accessToken()), auth.refreshToken(), auth.publicKeyBase64(),
+                auth.getExpiresAtEpochSecond());
+    }
+
+    private static Object field(Object owner, String name) throws Exception {
+        var field = owner.getClass()
+                .getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
 
     /** The same session's access token, already expired. */
     private static String expired(String accessToken) {
