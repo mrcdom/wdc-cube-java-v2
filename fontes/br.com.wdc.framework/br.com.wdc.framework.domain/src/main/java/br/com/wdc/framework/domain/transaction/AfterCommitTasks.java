@@ -43,14 +43,14 @@ public final class AfterCommitTasks {
     }
 
     /**
-     * Runs the tasks in order. A failure goes to the log and does not stop the following ones: the commit has already
-     * happened, and rethrowing would make the caller think the write failed.
+     * Runs the tasks in order. A failure — an {@code Error} included — goes to the log and does not stop the following
+     * ones: the commit has already happened, and rethrowing would make the caller think the write failed.
      */
     public static void runAll(List<Runnable> tasks) {
         for (var task : tasks) {
             try {
                 task.run();
-            } catch (RuntimeException caught) {
+            } catch (RuntimeException | Error caught) {
                 LOG.error("A task scheduled for after the commit failed", caught);
             }
         }

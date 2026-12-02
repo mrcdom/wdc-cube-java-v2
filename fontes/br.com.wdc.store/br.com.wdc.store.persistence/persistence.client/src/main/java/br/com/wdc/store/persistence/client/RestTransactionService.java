@@ -7,6 +7,7 @@ import java.util.function.Function;
 
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
+import br.com.wdc.framework.domain.exception.TransactionConflictException;
 import br.com.wdc.framework.domain.transaction.AfterCommitTasks;
 import br.com.wdc.framework.domain.transaction.TransactionContext;
 import br.com.wdc.framework.domain.transaction.TransactionNotAllowedException;
@@ -42,9 +43,11 @@ import br.com.wdc.framework.domain.transaction.TransactionSystemException;
  * </p>
  *
  * <p>
- * <b>A commit whose response is lost</b> ({@link NoResponseException}) may have committed: the client asks the server
+ * <b>A commit whose answer is lost</b> ({@link NoResponseException}: no answer, or a gateway's 502/504 in its place)
+ * may have committed, and one refused as a conflict may be being finished: the client asks the server
  * ({@code GET /api/tx/status}). Committed is a success, {@code afterCommit} tasks included; still open is rolled back
- * and fails; anything else fails. An error the server answered is final.
+ * — and if the server refuses the rollback as being finished, the client asks again until the outcome shows —
+ * otherwise it fails. Any other error the server answered is final.
  * </p>
  */
 public final class RestTransactionService implements TransactionService {
@@ -60,6 +63,14 @@ public final class RestTransactionService implements TransactionService {
      * inline on the main thread or reusing threads from a pool would break this isolation.
      */
     private static final ThreadLocal<TxState> CURRENT = new ThreadLocal<>();
+    /**
+     * The transaction a {@code notSupported} block set aside, on this thread: a {@code requiresNew} inside the block
+     * still runs beside it on the server — it would otherwise wait for the user's turn, which that one holds.
+     */
+    private static final ThreadLocal<TxState> SET_ASIDE = new ThreadLocal<>();
+    /** How many times, and how far apart, a client asks for the outcome of a transaction the server is finishing. */
+    private static final int OUTCOME_POLLS = 10;
+    private static final long OUTCOME_POLL_MS = 200;
     private static final TransactionContext NO_TX = new NoTxContext();
     private static final String PARTICIPANT_FAILED = "The transaction was rolled back: a call inside it failed.";
 
@@ -103,9 +114,11 @@ public final class RestTransactionService implements TransactionService {
         if (outer != null) {
             CURRENT.remove(); // suspend: inner calls do not carry the outer txId
         }
+        // beside the outer one — current, or set aside by notSupported — named to the server: it does not wait for the
+        // user's turn, which the outer holds
+        var beside = outer != null ? outer : SET_ASIDE.get();
         try {
-            // beside the outer one, named to the server: it does not wait for the user's turn, which the outer holds
-            return runInNewTx(work, outer != null ? outer.txId : null);
+            return runInNewTx(work, beside != null ? beside.txId : null);
         } finally {
             if (outer != null) {
                 CURRENT.set(outer);
@@ -152,14 +165,21 @@ public final class RestTransactionService implements TransactionService {
     @Override
     public <T> T notSupportedCall(Function<TransactionContext, T> work) {
         var outer = CURRENT.get();
+        var setAside = SET_ASIDE.get();
         if (outer != null) {
             CURRENT.remove(); // suspend: inner calls carry no txId
+            SET_ASIDE.set(outer);
         }
         try {
             return work.apply(NO_TX);
         } finally {
             if (outer != null) {
                 CURRENT.set(outer);
+                if (setAside != null) {
+                    SET_ASIDE.set(setAside);
+                } else {
+                    SET_ASIDE.remove();
+                }
             }
         }
     }
@@ -231,16 +251,52 @@ public final class RestTransactionService implements TransactionService {
     }
 
     /**
-     * The remote commit. When its response is lost, the server tells whether it committed: committed is a success;
+     * The remote commit. When its answer is lost (no answer, or a gateway's in its place) or is a conflict — the server
+     * may be finishing it right now, or it rolled back — the server is asked for the outcome: committed is a success;
      * otherwise the original failure stands (and the caller rolls back what may still be open).
      */
     private void commit() {
         try {
             remoteCommit();
-        } catch (NoResponseException lost) {
-            if (!"committed".equals(remoteStatusQuietly())) {
-                throw lost;
+        } catch (NoResponseException | TransactionConflictException failed) {
+            if (!"committed".equals(outcome())) {
+                throw failed;
             }
+        }
+    }
+
+    /**
+     * The outcome of the current transaction, as the server knows it. Still open, it is rolled back here — if the server
+     * takes the rollback, it was open, and is rolled back now; if it refuses it as being finished, the server is in the
+     * middle of the commit, and is asked again, a few times, until the outcome shows.
+     */
+    private String outcome() {
+        var status = remoteStatusQuietly();
+        if (!"open".equals(status)) {
+            return status;
+        }
+        try {
+            remoteRollback();
+            return "rolledback";
+        } catch (TransactionConflictException beingFinished) {
+            for (int i = 0; i < OUTCOME_POLLS; i++) {
+                pause(OUTCOME_POLL_MS);
+                status = remoteStatusQuietly();
+                if (!"open".equals(status)) {
+                    return status;
+                }
+            }
+            return status;
+        } catch (RuntimeException noAnswer) {
+            return status;
+        }
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -269,9 +325,9 @@ public final class RestTransactionService implements TransactionService {
     }
 
     /**
-     * Opens the remote transaction under an id this client chose. When the begin gets no answer, the server may have
-     * opened it: it is rolled back by that id (on a server where it never arrived, the id is recorded as rolled back,
-     * and a begin arriving late is refused), and the block fails.
+     * Opens the remote transaction under an id this client chose. When the begin gets no answer — or a gateway's in its
+     * place — the server may have opened it: it is rolled back by that id (on a server where it never arrived, the id is
+     * recorded as rolled back, and a begin arriving late is refused), and the block fails.
      */
     private String remoteBegin(String parentTxId) {
         var chosen = transport.newId();
