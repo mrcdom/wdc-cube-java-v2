@@ -106,7 +106,7 @@ new UserCriteria().userName().startingWith("adm");
 
 This rules out, at compile time, a `between` on a field with no useful ordering: whoever declares the field knows the column type and picks the class.
 
-**`containing` and `startingWith` take the text literally**: a `%` or `_` in it is searched for, not taken as a wildcard (`TextCriterion.escape`; the translation declares the escape, `ESCAPE '\'`). `like` and `ilike` take a pattern, wildcards included.
+**`containing` and `startingWith` take the text literally**: a `%` or `_` in it is searched for, not taken as a wildcard (`TextCriterion.escape`; the translation declares the escape, `ESCAPE '\'`). `like` and `ilike` take a pattern, wildcards included; one that ends in an escape left alone, which escapes nothing, is refused (400) — PostgreSQL would fail on it and H2 match nothing.
 
 **Successive requests accumulate, and by default they hold together (`AND`).** That is what makes `ge(start)` followed by `le(end)` — as they come from two screen fields — mean a range, and `ne(1)` with `ne(2)` exclude both. Were `OR` the default, these cases would return almost the whole table with nothing pointing to the error. An alternative is requested with `or()`, and the disjunction applies **within** the field; across fields it is always `AND`:
 
@@ -154,7 +154,7 @@ A field that is not a column of the table — `PurchaseCriteria.productId`, whic
 
 A bare value would not be enough: a field carries several requests, each with its own operator and arity, and the disjunction belongs to the field. Reducing that to `"price": 10.0` would discard everything but equality, and silently. A bare value is still accepted on read, as equality.
 
-**What arrives is checked, never dropped** (`Criterion.restore`, `CriterionCodec.read`): an operator with the wrong number of values, a `null` where null never compares (`GT`, `LIKE`, `BETWEEN`…), a pattern search on a field that is not text, a value that does not read as the field's type (`""` for a number) — each is a 400. Only the JSON `null` is a null operand, and `EQ`/`NE` with it are `IS NULL`/`IS NOT NULL`. Dropped, such a request would leave the field set with no condition behind it, and a `delete` guarded by "the key is set" would go out without a `WHERE`. The translator refuses it too, for a criterion built on the server.
+**What arrives is checked, never dropped** (`Criterion.restore`, `CriterionCodec.read`): an operator with the wrong number of values, a `null` where null never compares (`GT`, `LIKE`, `BETWEEN`…), a pattern search on a field that is not text, a value that does not read as the field's type (`""` for a number) — each is a 400. Only the JSON `null` is a null operand, and `EQ`/`NE` with it are `IS NULL`/`IS NOT NULL`; an `IN` holding it matches its other values or nothing (`IN (...) OR IS NULL`). Dropped, such a request would leave the field set with no condition behind it, and a `delete` guarded by "the key is set" would go out without a `WHERE`. The translator refuses it too, for a criterion built on the server.
 
 ### The OpenAPI specification is derived from the domain
 
@@ -218,6 +218,8 @@ The reader decides by the token: an object is a projection, an array is a result
 The envelope is what makes "the items of product X, ordered, first 5" reach the server as such — without it, `writeEntity` would carry only the shape of the items, and REST would return all of them, unfiltered and unordered. The collection tests live in the `Abstract*RepositoryTest` classes and run in both modes, so parity is verified, not assumed.
 
 ### Ordered and sliced child collection
+
+**With no order asked for, rows come by key** — at the top of a query and inside a collection: a slice of rows in no order is no page, and PostgreSQL changes the order of rows it does not sort when one is updated.
 
 A 1:N collection declared with `addBeanListField` can be ordered and sliced by the projection itself. The order comes from the `OrderBy` of the criterion the collection carries; the slice, from `withLimit`/`withOffset`:
 

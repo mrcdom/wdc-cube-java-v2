@@ -27,4 +27,18 @@ public class TimestampParsingTest {
         assertEquals(OffsetDateTime.of(2024, 1, 15, 9, 30, 0, 0, ZoneOffset.ofHours(-3)),
                 JsonQueryBuilder.parseTimestamp("2024-01-15T09:30:00-03:00"));
     }
+
+    /**
+     * What a TIMESTAMP keeps is written: microseconds, cut — not rounded into the next year — and years 1 to 9999 only:
+     * a date the table could not read back is refused.
+     */
+    @Test
+    public void aDateWritten_isCutToMicros_andWithinTheYearsATimestampHolds() {
+        var last = OffsetDateTime.of(9999, 12, 31, 23, 59, 59, 999_999_999, ZoneOffset.UTC);
+        assertEquals(java.time.LocalDateTime.of(9999, 12, 31, 23, 59, 59, 999_999_000), JsonQueryBuilder.toUtcLdt(last));
+        org.junit.Assert.assertThrows(br.com.wdc.framework.domain.exception.InvalidRequestException.class,
+                () -> JsonQueryBuilder.toUtcLdt(OffsetDateTime.of(10000, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC)));
+        org.junit.Assert.assertThrows(br.com.wdc.framework.domain.exception.InvalidRequestException.class,
+                () -> JsonQueryBuilder.toUtcLdt(OffsetDateTime.of(0, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC)));
+    }
 }

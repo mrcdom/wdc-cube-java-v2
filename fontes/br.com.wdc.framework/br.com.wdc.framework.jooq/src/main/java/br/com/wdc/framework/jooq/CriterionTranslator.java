@@ -199,17 +199,18 @@ public final class CriterionTranslator {
         }
 
         return switch (op) {
-        case EQ -> column.eq(values.get(0));
-        case NE -> column.ne(values.get(0));
-        case GT -> column.gt(values.get(0));
-        case GE -> column.ge(values.get(0));
-        case LT -> column.lt(values.get(0));
-        case LE -> column.le(values.get(0));
+        // equal to nothing is IS NULL, as the criterion promises: "= NULL" would match no row, in silence
+        case EQ -> values.get(0) == null ? column.isNull() : column.eq(values.get(0));
+        case NE -> values.get(0) == null ? column.isNotNull() : column.ne(values.get(0));
+        case GT -> column.gt(compared(op, values.get(0)));
+        case GE -> column.ge(compared(op, values.get(0)));
+        case LT -> column.lt(compared(op, values.get(0)));
+        case LE -> column.le(compared(op, values.get(0)));
         // the escape is declared: it is what containing/startingWith use, and not every database has a default one
         case LIKE -> textual(column).like(pattern(op, values.get(0)), TextCriterion.ESCAPE);
         case ILIKE -> textual(column).likeIgnoreCase(pattern(op, values.get(0)), TextCriterion.ESCAPE);
-        case BETWEEN -> column.between(values.get(0), values.get(1));
-        case IN -> values.isEmpty() ? DSL.falseCondition() : column.in(values);
+        case BETWEEN -> column.between(compared(op, values.get(0)), compared(op, values.get(1)));
+        case IN -> in(column, values);
         default -> null;
         };
     }
@@ -223,12 +224,46 @@ public final class CriterionTranslator {
         return (Field<String>) column;
     }
 
-    /** The pattern of a {@code LIKE}: text, or a refusal (400). {@code Criterion.restore} refuses first. */
+    /**
+     * The pattern of a {@code LIKE}: text, or a refusal (400). {@code Criterion.restore} refuses first. A pattern that
+     * ends in an escape left alone escapes nothing: some databases refuse it (PostgreSQL), others match nothing (H2) —
+     * it is refused here, the same everywhere.
+     */
     private static String pattern(Operator op, Object value) {
-        if (value instanceof String text) {
-            return text;
+        if (!(value instanceof String text)) {
+            throw new InvalidRequestException("criterion: " + op + " only applies to text");
         }
-        throw new InvalidRequestException("criterion: " + op + " only applies to text");
+        int escapes = 0;
+        for (int i = text.length() - 1; i >= 0 && text.charAt(i) == TextCriterion.ESCAPE; i--) {
+            escapes++;
+        }
+        if (escapes % 2 != 0) {
+            throw new InvalidRequestException("criterion: " + op + " pattern ends in an escape that escapes nothing");
+        }
+        return text;
+    }
+
+    /** A value compared by order: nothing is not before or after anything — refused (400) rather than matching no row. */
+    private static <B> B compared(Operator op, B value) {
+        if (value == null) {
+            throw new InvalidRequestException("criterion: " + op + " needs a value");
+        }
+        return value;
+    }
+
+    /** In a list that may hold nothing ({@code null}): the values given, or no value. An empty list matches no row. */
+    private static <B> Condition in(Field<B> column, List<B> values) {
+        if (values.isEmpty()) {
+            return DSL.falseCondition();
+        }
+        var given = values.stream()
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        if (given.size() == values.size()) {
+            return column.in(values);
+        }
+        return given.isEmpty() ? column.isNull() : column.in(given)
+                .or(column.isNull());
     }
 
     private static <A, B> List<B> convert(Collection<A> values, Function<A, B> converter) {

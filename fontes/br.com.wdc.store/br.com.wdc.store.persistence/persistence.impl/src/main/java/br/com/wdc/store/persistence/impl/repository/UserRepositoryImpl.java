@@ -54,12 +54,12 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
      *
      * <p>
      * Takes {@code Object} because it is also called from another repository's child collection, where the criteria may
-     * not be of this type — in that case it orders nothing.
+     * not be of this type — in that case, as with no order asked for, by key.
      * </p>
      */
     public static List<SortField<?>> orderingOf(EnUser t, Object criteriaObj) {
         if (!(criteriaObj instanceof UserCriteria criteria) || criteria.orderBy() == null) {
-            return List.of();
+            return List.of(t.ID.asc()); // none asked for: by key — a slice of rows in no order is no page
         }
         return switch (criteria.orderBy()) {
         case OLDEST_FIRST -> List.of(t.ID.asc());
