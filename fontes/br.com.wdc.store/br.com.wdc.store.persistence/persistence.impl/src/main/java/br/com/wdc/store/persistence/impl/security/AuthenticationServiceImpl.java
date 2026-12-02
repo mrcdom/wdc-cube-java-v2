@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.function.LongConsumer;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -19,6 +20,7 @@ import br.com.wdc.framework.domain.security.JceCryptoProvider;
 import br.com.wdc.framework.domain.security.Scram;
 import br.com.wdc.framework.domain.security.ScramVerifier;
 import br.com.wdc.framework.domain.security.SecurityContext;
+import br.com.wdc.framework.persistence.transaction.TransactionScope;
 import br.com.wdc.store.domain.security.Role;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
@@ -46,6 +48,11 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 	private final AccessContextCache cache;
 	private final NonceStore nonceStore;
 	private final LoginThrottle throttle;
+	private final SessionEvents events;
+	private final java.util.concurrent.CopyOnWriteArrayList<LongConsumer> userListeners =
+			new java.util.concurrent.CopyOnWriteArrayList<>();
+	private final java.util.concurrent.CopyOnWriteArrayList<Runnable> missedListeners =
+			new java.util.concurrent.CopyOnWriteArrayList<>();
 	private final Scram scram = new Scram(new JceCryptoProvider());
 
 	/** The key of the made-up salts: derived from the JWT secret, so they stay the same across restarts. */
@@ -65,6 +72,8 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 			LoginThrottle throttle) {
 		this.rawUserRepo = rawUserRepo;
 		this.cache = new AccessContextCache(jwtSecret, events);
+		this.events = events;
+		events.listenToUsers(this::userSessionsEnded, this::noticesMissed);
 		this.nonceStore = new NonceStore();
 		this.throttle = throttle;
 		this.decoySaltKey = hmac("wdc-store-scram-decoy".getBytes(StandardCharsets.UTF_8),
@@ -136,8 +145,10 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 				cache.jwtSecret());
 		var serverSignature = Base64.getEncoder().encodeToString(scram.serverSignature(verifier.serverKey(), authMessage));
 
+		// what the user was, from the very row the proof was checked against (and found unchanged just above)
+		var userStamp = UserRepositoryImpl.sessionStampOf(user.userName(), user.roles(), user.password());
 		return new AuthResult(user.id(), accessToken, session.refreshToken(), session.expiresAt(), session.publicKeyBase64(),
-				serverSignature);
+				serverSignature, userStamp);
 	}
 
 	@Override
@@ -157,7 +168,7 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 
 		// a refresh proves nothing about the password: no server signature
 		return new AuthResult(session.userId(), accessToken, session.refreshToken(), session.expiresAt(),
-				session.publicKeyBase64(), null);
+				session.publicKeyBase64(), null, null);
 	}
 
 	@Override
@@ -167,10 +178,77 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 		}
 	}
 
+	/**
+	 * Ends the user's sessions on every instance and, once the change that ends them commits — at once, with no
+	 * transaction —, tells who keeps that user signed in without a session (the remote views): this instance's
+	 * listeners ({@link #onUserSessionsEnded}) and the other instances. A change rolled back signs no one out.
+	 */
 	@Override
 	public void endSessionsOf(Long userId) {
-		if (userId != null) {
-			cache.endSessionsOf(userId);
+		if (userId == null) {
+			return;
+		}
+		cache.endSessionsOf(userId);
+		var transaction = TransactionScope.current();
+		if (transaction != null) {
+			transaction.afterCommit(() -> tellUserSessionsEnded(userId));
+		} else {
+			tellUserSessionsEnded(userId);
+		}
+	}
+
+	/** The server's remote views prove the password through this service, and keep no session of the API. */
+	@Override
+	public boolean holdsSession() {
+		return false;
+	}
+
+	@Override
+	public String userStamp(Long userId) {
+		return userId == null ? null : UserRepositoryImpl.sessionStampOf(userId);
+	}
+
+	/**
+	 * Calls {@code listener} with the id of each user whose sessions were ended, here or on another instance. Closing
+	 * the result stops it.
+	 */
+	public AutoCloseable onUserSessionsEnded(LongConsumer listener) {
+		userListeners.add(listener);
+		return () -> userListeners.remove(listener);
+	}
+
+	/**
+	 * Calls {@code listener} when notices of the other instances may have been missed: a user's sessions may have been
+	 * ended meanwhile, and nobody said so. Whoever keeps a user signed in checks it then ({@link #userStamp}). Closing
+	 * the result stops it.
+	 */
+	public AutoCloseable onNoticesMissed(Runnable listener) {
+		missedListeners.add(listener);
+		return () -> missedListeners.remove(listener);
+	}
+
+	private void tellUserSessionsEnded(long userId) {
+		userSessionsEnded(userId);
+		events.userSessionsEnded(userId);
+	}
+
+	private void userSessionsEnded(long userId) {
+		for (var listener : userListeners) {
+			try {
+				listener.accept(userId);
+			} catch (RuntimeException e) {
+				LOG.error("Telling that the sessions of user {} ended", userId, e);
+			}
+		}
+	}
+
+	private void noticesMissed() {
+		for (var listener : missedListeners) {
+			try {
+				listener.run();
+			} catch (RuntimeException e) {
+				LOG.error("Telling that notices may have been missed", e);
+			}
 		}
 	}
 
@@ -186,7 +264,8 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 
 	@Override
 	public String createPersistentToken(Long userId, String userName) {
-		return JwtUtil.create(null, userId, userName, PERSISTENT_TOKEN_TTL, cache.jwtSecret());
+		// with what the user is now: a change of the login, the roles or the password makes the token worthless
+		return JwtUtil.create(null, userId, userName, userStamp(userId), PERSISTENT_TOKEN_TTL, cache.jwtSecret());
 	}
 
 	@Override
@@ -208,6 +287,13 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 			LOG.warn("Persistent token login failed: user {} no longer exists", claims.userId());
 			return null;
 		}
+		// the user is still what the token was made for: a new password, roles or login ends every token made before
+		var stamp = userStamp(claims.userId());
+		if (claims.userStamp() == null || !claims.userStamp()
+				.equals(stamp)) {
+			LOG.info("Persistent token login refused: user {} changed since it was made", claims.userId());
+			return null;
+		}
 
 		var roles = Role.parse(user.roles());
 		var session = cache.createSession(user.id(), user.userName(), Role.names(roles));
@@ -220,7 +306,7 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 
 		LOG.info("Auto-login via persistent token for user: {} ({})", user.userName(), user.id());
 		return new AuthResult(user.id(), accessToken, session.refreshToken(), session.expiresAt(), session.publicKeyBase64(),
-				null);
+				null, stamp);
 	}
 
 	// :: Internal

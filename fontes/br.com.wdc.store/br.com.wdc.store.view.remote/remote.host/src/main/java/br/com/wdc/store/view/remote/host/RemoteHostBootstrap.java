@@ -51,6 +51,43 @@ public final class RemoteHostBootstrap {
     }
 
     /**
+     * The sessions of {@code userId} were ended — here or on another instance: every remote view signed in as that
+     * user is signed out, if the user changed since it signed in. Every application is asked, not only those that show
+     * the user now: one in the middle of its sign-in answers after it, as whoever it then is.
+     */
+    public static void signOutUser(long userId) {
+        eachApplication(app -> app.signOutUser(userId));
+    }
+
+    /** Notices of the other instances may have been missed: every remote view checks the user it has. */
+    public static void signOutChangedUsers() {
+        eachApplication(StoreApplicationImpl::signOutUserIfChanged);
+    }
+
+    /** Runs {@code action} for each live application, off the caller's thread: each waits for its own action in progress. */
+    private static void eachApplication(java.util.function.Consumer<StoreApplicationImpl> action) {
+        var registry = StoreApplicationImpl.getRegistry();
+        if (registry == null) {
+            return;
+        }
+        var scheduler = br.com.wdc.framework.commons.concurrent.ScheduledExecutor.BEAN.get();
+        for (var app : registry.applications()) {
+            Runnable task = () -> {
+                try {
+                    action.accept(app);
+                } catch (RuntimeException e) {
+                    LOG.warn("Checking the user of remote session {}", RemoteAppSecurity.logName(app.getId()), e);
+                }
+            };
+            if (scheduler != null) {
+                scheduler.execute(task::run);
+            } else {
+                task.run();
+            }
+        }
+    }
+
+    /**
      * Starts the application registry (flush loop, expiry checker).
      */
     public static void start(Defer cleanUp) {

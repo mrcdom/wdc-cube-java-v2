@@ -82,6 +82,13 @@ public class CredentialsCheck extends ResourceCall<CredentialsCheck.Result> {
                 .withUserId(authResult.userId())
                 .withProjection(Subject.projection()), 0, 1);
         var subject = users.isEmpty() ? null : Subject.create(users.get(0));
+        if (subject != null) {
+            subject.setStamp(authResult.userStamp());
+        }
+        if (!authService.holdsSession()) {
+            // presenters that run in the server proved the password; the session of the API it opened is not theirs
+            authService.logout(authResult.refreshToken());
+        }
 
         return new Result(subject, persistentToken);
     }

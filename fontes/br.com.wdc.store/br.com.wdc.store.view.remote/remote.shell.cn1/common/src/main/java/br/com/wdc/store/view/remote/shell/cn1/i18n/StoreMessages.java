@@ -59,6 +59,7 @@ public final class StoreMessages {
     public static final String ERROR_HOME_RECEIPT_NOT_FOUND = "error.home.receiptNotFound";
     public static final String ERROR_HOME_RECEIPT_REQUIRED = "error.home.receiptRequired";
     public static final String ERROR_NOT_ANUMBER = "error.notANumber";
+    public static final String ERROR_SIGNIN_SESSION_ENDED = "error.signin.sessionEnded";
     public static final String ERROR_SIGNIN_TOO_MANY = "error.signin.tooMany";
     public static final String ERROR_SIGNIN_TOO_MANY_SECONDS = "error.signin.tooManySeconds";
     public static final String ERROR_SIGNIN_UNRECOGNIZED = "error.signin.unrecognized";
@@ -159,6 +160,7 @@ public final class StoreMessages {
         enus.put(ERROR_HOME_RECEIPT_NOT_FOUND, "Receipt code not found.");
         enus.put(ERROR_HOME_RECEIPT_REQUIRED, "Receipt code is a required argument.");
         enus.put(ERROR_NOT_ANUMBER, "The given value is not a number!");
+        enus.put(ERROR_SIGNIN_SESSION_ENDED, "Your account was changed. Sign in again to continue.");
         enus.put(ERROR_SIGNIN_TOO_MANY, "Too many failed sign-ins. Try again later.");
         enus.put(ERROR_SIGNIN_TOO_MANY_SECONDS, "Too many failed sign-ins. Try again in {seconds} s.");
         enus.put(ERROR_SIGNIN_UNRECOGNIZED, "Username or password not recognized!");
@@ -256,6 +258,7 @@ public final class StoreMessages {
         ptbr.put(ERROR_HOME_RECEIPT_NOT_FOUND, "C\u00f3digo de recibo n\u00e3o encontrado.");
         ptbr.put(ERROR_HOME_RECEIPT_REQUIRED, "O c\u00f3digo do recibo \u00e9 obrigat\u00f3rio.");
         ptbr.put(ERROR_NOT_ANUMBER, "O valor informado n\u00e3o \u00e9 um n\u00famero!");
+        ptbr.put(ERROR_SIGNIN_SESSION_ENDED, "Sua conta foi alterada. Entre de novo para continuar.");
         ptbr.put(ERROR_SIGNIN_TOO_MANY, "Muitas tentativas de entrada sem sucesso. Tente mais tarde.");
         ptbr.put(ERROR_SIGNIN_TOO_MANY_SECONDS, "Muitas tentativas de entrada sem sucesso. Tente de novo em {seconds} s.");
         ptbr.put(ERROR_SIGNIN_UNRECOGNIZED, "Usu\u00e1rio ou senha n\u00e3o reconhecidos!");

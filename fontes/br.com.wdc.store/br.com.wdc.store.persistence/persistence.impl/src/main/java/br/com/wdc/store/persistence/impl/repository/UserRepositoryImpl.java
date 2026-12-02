@@ -123,6 +123,34 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
     }
 
     /**
+     * What a user's sessions stand on — the login, the roles and the password's verifier — as one digest (SHA-256,
+     * Base64): it changes when any of them does, and a password written again gets a new salt, so even the same password
+     * changes it. It never leaves the server.
+     */
+    public static String sessionStampOf(String userName, String roles, String verifier) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            for (var part : new String[] { userName, roles, verifier }) {
+                digest.update((part == null ? "" : part).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                digest.update((byte) 0);
+            }
+            return java.util.Base64.getEncoder()
+                    .encodeToString(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new AssertionError("SHA-256 not available", e);
+        }
+    }
+
+    /** The {@link #sessionStampOf(String, String, String) stamp} of the user as stored now; {@code null} when absent. */
+    public static String sessionStampOf(long userId) {
+        var row = dsl().select(EN_USER.USERNAME, EN_USER.ROLES, EN_USER.PASSWORD)
+                .from(EN_USER)
+                .where(EN_USER.ID.eq(userId))
+                .fetchOne();
+        return row == null ? null : sessionStampOf(row.value1(), row.value2(), row.value3());
+    }
+
+    /**
      * {@code EN_USER.PASSWORD} holds verifiers ({@link PasswordVerifiers}), never a password: whoever writes one here
      * has already turned the password into its verifier (the REST API does it for its clients).
      */

@@ -13,6 +13,12 @@ public class Subject implements Serializable {
 
     private String nickName;
 
+    /**
+     * What the user was when signed in ({@code AuthResult.userStamp}): compared later with what the user is, it tells
+     * whether they changed. Kept where the presenters run — in a server, it never reaches the client.
+     */
+    private String stamp;
+
     public Long getId() {
         return id;
     }
@@ -29,6 +35,14 @@ public class Subject implements Serializable {
         this.nickName = ninkName;
     }
     
+    public String getStamp() {
+        return stamp;
+    }
+
+    public void setStamp(String stamp) {
+        this.stamp = stamp;
+    }
+
     public static User projection() {
         var pv = ProjectionValues.INSTANCE;
 

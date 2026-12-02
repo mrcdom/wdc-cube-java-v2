@@ -36,6 +36,15 @@ public final class JwtUtil {
 	 * sub (userId), usr (userName) and exp (expiration).
 	 */
 	public static String create(String sessionId, Long userId, String userName, Duration ttl, String secret) {
+		return create(sessionId, userId, userName, null, ttl, secret);
+	}
+
+	/**
+	 * As {@link #create(String, Long, String, Duration, String)}, with the user's stamp ({@code stp}): what the user was
+	 * when the token was made, which a persistent token is checked against when used.
+	 */
+	public static String create(String sessionId, Long userId, String userName, String userStamp, Duration ttl,
+			String secret) {
 		var now = Instant.now();
 		var exp = now.plus(ttl);
 
@@ -45,6 +54,9 @@ public final class JwtUtil {
 		}
 		payload.addProperty("sub", userId);
 		payload.addProperty("usr", userName);
+		if (userStamp != null) {
+			payload.addProperty("stp", userStamp);
+		}
 		payload.addProperty("iat", now.getEpochSecond());
 		payload.addProperty("exp", exp.getEpochSecond());
 
@@ -91,6 +103,7 @@ public final class JwtUtil {
 					payload.has("sid") ? payload.get("sid").getAsString() : null,
 					payload.get("sub").getAsLong(),
 					payload.has("usr") ? payload.get("usr").getAsString() : null,
+					payload.has("stp") ? payload.get("stp").getAsString() : null,
 					Instant.ofEpochSecond(exp));
 		} catch (Exception e) {
 			return null;
@@ -108,8 +121,9 @@ public final class JwtUtil {
 	}
 
 	/**
-	 * Claims extracted from a valid JWT; {@code sessionId} is {@code null} for a token of no session.
+	 * Claims extracted from a valid JWT; {@code sessionId} is {@code null} for a token of no session, {@code userStamp}
+	 * for one made without it.
 	 */
-	public record Claims(String sessionId, Long userId, String userName, Instant expiresAt) {
+	public record Claims(String sessionId, Long userId, String userName, String userStamp, Instant expiresAt) {
 	}
 }

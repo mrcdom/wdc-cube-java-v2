@@ -2,6 +2,7 @@ package br.com.wdc.cube.backend.cluster;
 
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 import br.com.wdc.framework.commons.function.Registration;
 import br.com.wdc.framework.commons.log.Log;
@@ -28,6 +29,7 @@ public final class StoreCluster {
     public static final String SESSION_CHANGED = "session-changed";
     public static final String IMAGE_CHANGED = "image-changed";
     public static final String REMOTE_SESSION_MADE = "remote-session-made";
+    public static final String USER_SESSIONS_ENDED = "user-sessions-ended";
 
     /** The id of an image change that may concern every image. */
     static final String ALL_IMAGES = "*";
@@ -39,7 +41,7 @@ public final class StoreCluster {
     public StoreCluster(ClusterMesh mesh) {
         this.mesh = mesh;
         // the series exist from the start, at zero, not from the first message
-        for (var type : List.of(SESSION_CHANGED, IMAGE_CHANGED, REMOTE_SESSION_MADE)) {
+        for (var type : List.of(SESSION_CHANGED, IMAGE_CHANGED, REMOTE_SESSION_MADE, USER_SESSIONS_ENDED)) {
             Metrics.counter("store.cluster.messages.sent", "type", type);
             Metrics.counter("store.cluster.messages.received", "type", type);
         }
@@ -62,6 +64,23 @@ public final class StoreCluster {
             @Override
             public void listen(Consumer<String> onChanged, Runnable onMissed) {
                 mesh.on(SESSION_CHANGED, onChanged);
+                mesh.onMissed(onMissed);
+            }
+
+            @Override
+            public void userSessionsEnded(long userId) {
+                mesh.publish(USER_SESSIONS_ENDED, Long.toString(userId));
+            }
+
+            @Override
+            public void listenToUsers(LongConsumer onEnded, Runnable onMissed) {
+                mesh.on(USER_SESSIONS_ENDED, id -> {
+                    try {
+                        onEnded.accept(Long.parseLong(id));
+                    } catch (NumberFormatException e) {
+                        LOG.warn("User sessions ended of an unknown id: {}", id);
+                    }
+                });
                 mesh.onMissed(onMissed);
             }
         };

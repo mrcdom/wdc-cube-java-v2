@@ -377,6 +377,19 @@ public class RemoteApplicationSupport {
         }
     }
 
+    /**
+     * Runs {@code task} as an action of the session, after the one in progress — under the same lock a navigation and a
+     * request's events take. What it changes goes to the client at the next flush (the views it dirties are queued).
+     */
+    public void runAsAction(Runnable task) {
+        this.lock.lock();
+        try {
+            task.run();
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
     // :: Error handling
 
     /**

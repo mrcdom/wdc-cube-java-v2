@@ -216,6 +216,11 @@ public final class Messages {
         return Message.of(StoreMessages.ERROR_NOT_ANUMBER);
     }
 
+    /** Your account was changed. Sign in again to continue. */
+    public static Message errorSigninSessionEnded() {
+        return Message.of(StoreMessages.ERROR_SIGNIN_SESSION_ENDED);
+    }
+
     /** Too many failed sign-ins. Try again later. */
     public static Message errorSigninTooMany() {
         return Message.of(StoreMessages.ERROR_SIGNIN_TOO_MANY);

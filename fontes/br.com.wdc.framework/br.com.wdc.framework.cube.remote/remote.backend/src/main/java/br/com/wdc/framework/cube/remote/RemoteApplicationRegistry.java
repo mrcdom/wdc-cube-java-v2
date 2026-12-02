@@ -140,6 +140,11 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
         }
     }
 
+    /** The sessions alive now, as they are at this moment. */
+    public java.util.Collection<T> applications() {
+        return List.copyOf(instanceMap.values());
+    }
+
     /** The sessions alive now. */
     public int size() {
         return instanceMap.size();
