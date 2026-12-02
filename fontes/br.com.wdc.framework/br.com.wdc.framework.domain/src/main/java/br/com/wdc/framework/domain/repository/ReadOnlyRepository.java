@@ -32,10 +32,16 @@ public interface ReadOnlyRepository<E, C, K> {
         return fetch(criteria, 0, limit);
     }
 
+    /**
+     * The page {@code page} (from 0) of {@code pageSize} rows, with the total. A page whose first row lies past what an
+     * offset can say — beyond any table this holds — is empty, with the real total, instead of wrapping round to another
+     * page.
+     */
     default Page<E> fetchPage(C criteria, int page, int pageSize) {
         RowCap.checkPage(page, pageSize);
         var total = count(criteria);
-        var items = fetch(criteria, page * pageSize, pageSize);
+        var offset = (long) page * pageSize;
+        var items = offset > Integer.MAX_VALUE ? List.<E>of() : fetch(criteria, (int) offset, pageSize);
         return Page.of(items, page, pageSize, total);
     }
 

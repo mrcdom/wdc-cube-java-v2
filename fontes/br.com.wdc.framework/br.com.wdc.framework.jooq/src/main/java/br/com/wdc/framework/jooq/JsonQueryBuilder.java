@@ -33,6 +33,7 @@ import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 
+import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.commons.util.HasCriteria;
 import br.com.wdc.framework.commons.util.HasSlice;
 import br.com.wdc.framework.commons.function.ThrowingConsumer;
@@ -247,7 +248,9 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         // plain aggregation.
         final var listCriteria = childQueryBuilder.criteria;
         Function<U, List<SortField<?>>> order = null;
-        if (listCriteria != null && childQuery.hasOrdering()) {
+        if (childQuery.hasOrdering()) {
+            // with no order asked for, the child entity's own (by key): an aggregate of rows in no order differs
+            // between databases, and between runs of one
             order = tb -> childQuery.orderingOf(tb, listCriteria);
         }
         Integer limit = null;
@@ -468,7 +471,18 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
      * reading interprets the column as UTC. {@code null} for {@code null}.
      */
     public static java.time.LocalDateTime toUtcLdt(OffsetDateTime value) {
-        return value != null ? value.withOffsetSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime() : null;
+        if (value == null) {
+            return null;
+        }
+        // what a TIMESTAMP keeps: microseconds — a database that rounds instead would turn 9999-12-31T23:59:59.9999999
+        // into the year 10000, which reads back as no date at all, and every listing of the table would fail
+        var utc = value.withOffsetSameInstant(java.time.ZoneOffset.UTC)
+                .toLocalDateTime()
+                .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        if (utc.getYear() < 1 || utc.getYear() > 9999) {
+            throw new InvalidRequestException("a date out of the years 1 to 9999: " + value);
+        }
+        return utc;
     }
 
     /**

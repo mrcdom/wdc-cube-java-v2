@@ -46,7 +46,8 @@ public interface Repository<E, C, K> extends ReadOnlyRepository<E, C, K> {
 
     /**
      * Checks whether a field must be included in the UPDATE.
-     * Returns {@code true} when the projection marks the field (non-null) AND the value changed relative to oldBean.
+     * Returns {@code true} when the projection marks the field (non-null) AND the value changed relative to oldBean —
+     * compared by content, an image's bytes included.
      *
      * @param newBean    entity with the new values
      * @param oldBean    entity with the old values (may be {@code null})
@@ -55,6 +56,6 @@ public interface Repository<E, C, K> extends ReadOnlyRepository<E, C, K> {
      */
     static <E, V> boolean changed(E newBean, E oldBean, E projection, Function<E, V> getter) {
         return getter.apply(projection) != null
-                && (oldBean == null || !Objects.equals(getter.apply(newBean), getter.apply(oldBean)));
+                && (oldBean == null || !Objects.deepEquals(getter.apply(newBean), getter.apply(oldBean)));
     }
 }

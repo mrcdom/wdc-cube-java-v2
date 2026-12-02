@@ -144,4 +144,40 @@ public class CriterionTranslatorTest {
     public void anyOf_withoutGroups_isNull() {
         assertNull(CriterionTranslator.anyOf(List.<Search> of(), s -> DSL.trueCondition()));
     }
+
+    // :: nothing as a value
+
+    private static Search restored(br.com.wdc.framework.domain.criteria.Operator op, Object... values) {
+        var search = new Search();
+        search.term.restore(op, java.util.Arrays.asList((String[]) java.util.Arrays.copyOf(values, values.length,
+                String[].class)));
+        return search;
+    }
+
+    /** Equal to nothing is IS NULL, as the criterion promises — not "= NULL", which matches no row in silence. */
+    @Test
+    public void equalToNothing_isIsNull_andNotEqualToNothing_isIsNotNull() {
+        assertEquals(sql(name.isNull()), sql(CriterionTranslator.translate(name, restored(
+                br.com.wdc.framework.domain.criteria.Operator.EQ, (Object) null).term)));
+        assertEquals(sql(name.isNotNull()), sql(CriterionTranslator.translate(name, restored(
+                br.com.wdc.framework.domain.criteria.Operator.NE, (Object) null).term)));
+    }
+
+    @Test
+    public void inAListHoldingNothing_matchesTheValues_orNothing() {
+        assertEquals(sql(name.in("a").or(name.isNull())), sql(CriterionTranslator.translate(name, restored(
+                br.com.wdc.framework.domain.criteria.Operator.IN, "a", null).term)));
+        assertEquals(sql(name.isNull()), sql(CriterionTranslator.translate(name, restored(
+                br.com.wdc.framework.domain.criteria.Operator.IN, (Object) null).term)));
+    }
+
+    /** A pattern ending in an escape left alone escapes nothing: refused, the same on every database. */
+    @Test
+    public void aPatternEndingInALoneEscape_isRefused() {
+        org.junit.Assert.assertThrows(br.com.wdc.framework.domain.exception.InvalidRequestException.class,
+                () -> CriterionTranslator.translate(name, new Search().term.like("ab\\").term));
+        // an escaped escape at the end is a literal one
+        assertEquals(sql(name.like("ab\\\\", '\\')), sql(CriterionTranslator.translate(name,
+                new Search().term.like("ab\\\\").term)));
+    }
 }
