@@ -18,7 +18,10 @@ import br.com.wdc.framework.domain.exception.InvalidRequestException;
  * with it), and a NaN or infinite number;</li>
  * <li>a change the data refuses (SQLState class 23: a reference to a row that does not exist, a required field without
  * a value, a value already taken) becomes a {@link ConstraintViolationException}: the request is wrong, not the
- * server.</li>
+ * server;</li>
+ * <li>a value the column cannot hold as it is (SQLState 22001: a text longer than the column; 22003: a number out of
+ * its range; 22021: a character the database does not store in text, PostgreSQL's NUL) becomes an
+ * {@link InvalidRequestException}, for the same reason.</li>
  * </ul>
  */
 public class DataGuardListener implements ExecuteListener {
@@ -70,7 +73,20 @@ public class DataGuardListener implements ExecuteListener {
     public void exception(ExecuteContext ctx) {
         var sql = ctx.sqlException();
         var state = sql == null ? null : sql.getSQLState();
-        if (state == null || !state.startsWith("23")) {
+        if (state == null) {
+            return;
+        }
+        var unfit = switch (state) {
+            case "22001" -> "a text longer than its field holds";
+            case "22003" -> "a number out of its field's range";
+            case "22021" -> "a character a text field cannot hold";
+            default -> null;
+        };
+        if (unfit != null) {
+            ctx.exception(new InvalidRequestException(unfit));
+            return;
+        }
+        if (!state.startsWith("23")) {
             return;
         }
         ctx.exception(new ConstraintViolationException(switch (state) {

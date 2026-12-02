@@ -24,6 +24,9 @@ import br.com.wdc.store.domain.purchase.Purchase;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemRepository;
+import br.com.wdc.store.domain.user.User;
+import br.com.wdc.store.domain.user.UserRepository;
+import br.com.wdc.framework.domain.security.PasswordVerifiers;
 import br.com.wdc.store.scripts.sgbd.DBReset;
 import br.com.wdc.store.test.util.ResetDatabaseRule;
 import br.com.wdc.store.test.util.TestEnvironment;
@@ -91,6 +94,24 @@ public class DataGuardRestTest {
                 .withName("x")
                 .withPrice(Double.POSITIVE_INFINITY)
                 .withDescription("x")));
+    }
+
+    /** A number out of its column's range is the request's fault: 400, not 500. */
+    @Test
+    public void aNumberOutOfItsFieldsRange_isABadRequest() throws Exception {
+        var response = post("/api/repo/product/insert",
+                "{\"name\":\"huge\",\"price\":1e20,\"description\":\"too dear\"}");
+        assertEquals(response.body(), 400, response.statusCode());
+    }
+
+    /** A text longer than its column holds is refused as the request's fault, whoever writes it. */
+    @Test
+    public void aTextLongerThanItsField_isRefused() {
+        assertThrows(InvalidRequestException.class, () -> UserRepository.BEAN.get()
+                .insert(new User()
+                        .withUserName("x".repeat(300))
+                        .withPassword(PasswordVerifiers.fromPassword("long"))
+                        .withName("Long Login")));
     }
 
     /** A reference to a row that does not exist is the request's fault: 400, not 500. */
