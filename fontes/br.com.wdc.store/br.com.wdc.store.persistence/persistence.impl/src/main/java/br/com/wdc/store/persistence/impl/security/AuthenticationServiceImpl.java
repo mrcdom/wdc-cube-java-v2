@@ -3,7 +3,7 @@ package br.com.wdc.store.persistence.impl.security;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.Locale;
+import java.util.Objects;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -91,7 +91,7 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 		}
 
 		try {
-			throttle.check(userName);
+			throttle.attempt(userName); // counted as a failure until it succeeds
 		} catch (TooManyRequestsException e) {
 			SecurityMeters.THROTTLED.increment();
 			throw e;
@@ -111,16 +111,23 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 		var proofOk = scram.verifyProof(verifier != null ? verifier : decoyVerifier, authMessage, proofBytes);
 
 		if (user == null || verifier == null || !nonceOk || !proofOk) {
-			throttle.failed(userName);
 			SecurityMeters.REFUSED.increment();
 			LOG.warn("Login refused: {}", nonceOk ? "wrong credentials" : "invalid, expired or foreign nonce");
 			return null;
 		}
 		throttle.succeeded(userName);
-		SecurityMeters.SIGNED_IN.increment();
 
 		var roles = Role.parse(user.roles());
 		var session = cache.createSession(user.id(), user.userName(), Role.names(roles));
+		if (!sameAsNow(user, findUser(userName))) {
+			// the user changed between the read and the session (a new role, login or password, ending its sessions):
+			// the session carries what it was, and is ended; signing in again takes what it is
+			cache.endSession(session.sessionId());
+			SecurityMeters.REFUSED.increment();
+			LOG.warn("Login refused: the user changed while signing in");
+			return null;
+		}
+		SecurityMeters.SIGNED_IN.increment();
 		var accessToken = JwtUtil.create(session.sessionId(), user.id(), user.userName(), cache.accessTokenTtl(),
 				cache.jwtSecret());
 		var serverSignature = Base64.getEncoder().encodeToString(scram.serverSignature(verifier.serverKey(), authMessage));
@@ -200,6 +207,10 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 
 		var roles = Role.parse(user.roles());
 		var session = cache.createSession(user.id(), user.userName(), Role.names(roles));
+		if (!sameAsNow(user, fetchUserById(claims.userId()))) {
+			cache.endSession(session.sessionId()); // changed meanwhile: the session carries what it was
+			return null;
+		}
 		var accessToken = JwtUtil.create(session.sessionId(), user.id(), user.userName(), cache.accessTokenTtl(),
 				cache.jwtSecret());
 
@@ -251,13 +262,27 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 		return users.isEmpty() ? null : users.get(0);
 	}
 
+	/** Whether the user read again is the one a session was made from: the same login, roles and verifier. */
+	private static boolean sameAsNow(User then, User now) {
+		return now != null && Objects.equals(then.id(), now.id())
+				&& Objects.equals(then.userName(), now.userName())
+				&& Objects.equals(then.roles(), now.roles())
+				&& Objects.equals(then.password(), now.password());
+	}
+
 	private static String passwordOf(User user) {
 		return user == null ? null : user.password();
 	}
 
-	/** A made-up salt for a user that does not exist: the same for the same name, unrelated to any real one. */
+	/**
+	 * A made-up salt for a user that does not exist: the same for the same name, unrelated to any real one. The name is
+	 * taken as the user is looked up ({@link #findUser}): a spelling that finds no user gets its own made-up salt, as it
+	 * would for a user that exists under another spelling.
+	 */
 	private byte[] decoySalt(String userName) {
-		var mac = hmac(decoySaltKey, userName.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+		// the name as the lookup takes it: two spellings answered alike for a user that does not exist are answered alike
+		// for one that does
+		var mac = hmac(decoySaltKey, userName.getBytes(StandardCharsets.UTF_8));
 		var salt = new byte[ScramVerifier.SALT_SIZE];
 		System.arraycopy(mac, 0, salt, 0, salt.length);
 		return salt;

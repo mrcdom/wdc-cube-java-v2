@@ -267,6 +267,27 @@ public class UserDataPolicyRestTest {
 						.withName(PV.str)));
 	}
 
+	/** Changing a user's password ends the user's sessions: they were opened with the old one. */
+	@Test
+	public void changingAUsersPassword_endsTheirSessions() {
+		var jdoe = RestSession.signIn(env, "jdoe");
+		var admin = RestSession.signIn(env, "admin");
+
+		assertTrue(admin.users()
+				.update(new User()
+						.withId(DBReset.JOHN_DOE_ID)
+						.withPassword(admin.auth()
+								.encryptPassword("a-new-secret")), new User()
+								.withId(DBReset.JOHN_DOE_ID)));
+
+		assertThrows(RuntimeException.class, () -> jdoe.users()
+				.fetchById(DBReset.JOHN_DOE_ID, new User()
+						.withName(PV.str)));
+		assertNotNull(RestSession.signIn(env, "jdoe", "a-new-secret")
+				.auth()
+				.accessToken());
+	}
+
 	/** A deleted user's sessions end with the user. */
 	@Test
 	public void deletingAUser_endsTheirSessions() {

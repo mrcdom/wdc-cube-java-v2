@@ -6,6 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongFunction;
 
 import br.com.wdc.framework.commons.log.Log;
+import br.com.wdc.framework.persistence.transaction.TransactionScope;
 import br.com.wdc.store.domain.security.Role;
 import br.com.wdc.store.domain.user.User;
 
@@ -154,11 +156,35 @@ public final class AccessContextCache {
 		return end(stored.sessionId());
 	}
 
-	/** Ends every session of the user, here and on the other instances. */
+	/**
+	 * Ends every session of the user, here and on the other instances. Inside a transaction — the change to the user
+	 * that ends them — its deletes are seen by others only at the commit: until then a request reads a session's row
+	 * still there and holds it again, and a sign-in reads the user as it was. So once it commits, the copies of those
+	 * sessions are let go of again, everywhere, and the sessions of the user made meanwhile end too.
+	 */
 	public void endSessionsOf(Long userId) {
+		var ended = new ArrayList<String>();
 		for (var sessionId : store.sessionIdsOf(userId)) {
 			end(sessionId);
+			ended.add(sessionId);
 		}
+		var transaction = TransactionScope.current();
+		if (transaction != null) {
+			transaction.afterCommit(() -> {
+				for (var sessionId : ended) {
+					drop(sessionId);
+					events.sessionChanged(sessionId);
+				}
+				for (var sessionId : store.sessionIdsOf(userId)) {
+					end(sessionId);
+				}
+			});
+		}
+	}
+
+	/** Ends one session, here and on the other instances. */
+	public void endSession(String sessionId) {
+		end(sessionId);
 	}
 
 	/**
@@ -224,10 +250,14 @@ public final class AccessContextCache {
 		}
 	}
 
-	/** Ends the session everywhere: memory, database, the other instances. */
+	/**
+	 * Ends the session everywhere: memory, database, the other instances. The copy is let go of before the row is
+	 * deleted and again after: a read between the two finds the row and would hold the session again.
+	 */
 	private boolean end(String sessionId) {
 		drop(sessionId);
 		var deleted = store.delete(sessionId);
+		drop(sessionId);
 		events.sessionChanged(sessionId);
 		LOG.info("Session ended: {}", sessionId);
 		return deleted;
