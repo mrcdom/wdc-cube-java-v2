@@ -122,6 +122,11 @@ public interface RemoteApplication {
         getSupport().sendResponse(request);
     }
 
+    /** See {@link RemoteApplicationSupport#sendCreationResponse}. */
+    default void sendCreationResponse(Map<String, Object> request) {
+        getSupport().sendCreationResponse(request);
+    }
+
     /** @return {@code false} when the session was busy and nothing was flushed: the registry tries it again later */
     default boolean flushDirtyViewsFromRegistry() {
         return getSupport().flushDirtyViewsFromRegistry();

@@ -76,6 +76,8 @@ public class RemoteApplicationSupport {
     private final Object wsSessionLock = new Object();
     /** Let go of ({@link #release}, {@link #claimIfIdle}); guarded by {@link #wsSessionLock}. */
     private boolean released;
+    /** {@link #release} ran: what the session holds is let go of once. */
+    private final AtomicBoolean releaseDone = new AtomicBoolean();
 
     private RemoteBrowserPresenter browserPresenter;
     private RemoteApplication owner;
@@ -91,6 +93,11 @@ public class RemoteApplicationSupport {
      */
     private final AtomicLong lastRequestId = new AtomicLong(-1);
     private long lastActiveViewsSentAt;
+    /**
+     * The next write carries every live view ({@code activeViews}): set by a reconnection, since what was sent to the
+     * dead connection — views released, among them — may never have arrived.
+     */
+    private volatile boolean activeViewsDue;
     private String lastSentFragment;
     private boolean historyDirty;
     private boolean navigationAttempted;
@@ -154,11 +161,20 @@ public class RemoteApplicationSupport {
         return this.expireMoment < now;
     }
 
-    public void release() {
+    /**
+     * Lets go of the session: no socket attaches to it from now on, and its browser presenter is released — once.
+     *
+     * @return {@code true} the first time; {@code false} when it was released already, and the caller has nothing to do
+     */
+    public boolean release() {
         synchronized (this.wsSessionLock) {
             this.released = true;
         }
+        if (!this.releaseDone.compareAndSet(false, true)) {
+            return false;
+        }
         this.browserPresenter.release();
+        return true;
     }
 
     /**
@@ -304,11 +320,15 @@ public class RemoteApplicationSupport {
         this.viewMap.forEach((_ignored, v) -> this.markDirty(v));
     }
 
+    /**
+     * A connection attached again: every view is drawn again, and the first write carries every live view, so the client
+     * lets go of the ones released while it was away — or whose release went to a connection that was already dead.
+     */
     public void resetForReconnect() {
         this.lastSentFragment = null;
         this.historyDirty = true;
         this.releasedViews.clear();
-        this.lastActiveViewsSentAt = System.currentTimeMillis();
+        this.activeViewsDue = true;
         this.updateAllViews();
     }
 
@@ -326,7 +346,7 @@ public class RemoteApplicationSupport {
             intent.setPlace(lastPlace != null ? lastPlace : cubeApp.getRootPlace());
             cubeApp.publishParameters(intent);
 
-            intent.setParameter("sign", security.sign(intent.toString()));
+            intent.setParameter("sign", security.signAddress(intent.toString()));
 
             cubeApp.setFragment(intent.toString());
             this.historyDirty = false;
@@ -339,7 +359,8 @@ public class RemoteApplicationSupport {
     public void safeGo(String path) {
         var intent = CubeIntent.parse(path);
         var actualSignature = intent.removeParameter("sign");
-        if (!security.verify(intent.toString(), actualSignature == null ? null : String.valueOf(actualSignature))) {
+        if (!security.verifyAddress(intent.toString(),
+                actualSignature == null ? null : String.valueOf(actualSignature))) {
             this.updateHistory();
             var cubeApp = host.getCubeApp();
             intent = cubeApp.newIntent();
@@ -421,11 +442,24 @@ public class RemoteApplicationSupport {
         }
     }
 
+    /**
+     * Answers the message the session was made from. The session was made from its address (the bootstrap's path), so
+     * its events are not carried out — they were aimed at views of a session that no longer exists — but it is
+     * answered, with its id, as a request carried out: the client does not wait for it, nor send it again.
+     */
+    public void sendCreationResponse(Map<String, Object> request) {
+        var requestId = requestIdOf(request.get("requestId"));
+        if (requestId != null) {
+            this.lastRequestId.accumulateAndGet(requestId, Math::max);
+        }
+        this.drainAndSend(requestId);
+    }
+
     /** The largest integer every client represents exactly — a JavaScript number's, and the JSON reader's double. */
     static final long MAX_REQUEST_ID = (1L << 53) - 1;
 
     /**
-     * The request's id: a whole number from 1 to {@link #MAX_REQUEST_ID}; anything else is no id, and the request is
+     * The request's id: a whole number from 0 to {@link #MAX_REQUEST_ID}; anything else is no id, and the request is
      * discarded. Rounding it instead would take {@code 1e20} for the largest id there is, after which every request of
      * the session would be discarded as a repeat.
      */
@@ -434,7 +468,7 @@ public class RemoteApplicationSupport {
             return null;
         }
         double d = number.doubleValue();
-        if (d < 1 || d > MAX_REQUEST_ID || d != Math.rint(d)) {
+        if (d < 0 || d > MAX_REQUEST_ID || d != Math.rint(d)) {
             return null;
         }
         return number.longValue();
@@ -546,10 +580,16 @@ public class RemoteApplicationSupport {
         }
     }
 
-    /** Takes the dirty views and writes them, with the request's id when it answers one; one writer at a time. */
+    /**
+     * Takes the dirty views and writes them, with the request's id when it answers one; one writer at a time. With no
+     * connection attached nothing is taken: the dirty views and the storage's changes wait for the next one.
+     */
     private void drainAndSend(Long requestId) {
         this.writeLock.lock();
         try {
+            if (this.wsSession == null) {
+                return;
+            }
             this.commitComputedState();
             var dirtyViews = this.drainDirtyViews();
             if (requestId == null && dirtyViews.isEmpty() && !this.historyDirty) {
@@ -593,11 +633,17 @@ public class RemoteApplicationSupport {
         return snapshot;
     }
 
+    /**
+     * Writes to the attached connection. With none — it closed between the check and the write — nothing goes out:
+     * the next connection's handshake draws every view again ({@link #resetForReconnect}).
+     */
     private void sendTextToClient(String text) {
-        if (this.wsSession == null) {
-            throw new AssertionError("Missing WebSocket Session");
+        var socket = this.wsSession;
+        if (socket == null) {
+            LOG.debug("No connection to write to for session {}", RemoteAppSecurity.logName(this.id));
+            return;
         }
-        this.wsSession.send(text);
+        socket.send(text);
     }
 
     // :: Dispatch Phase
@@ -666,6 +712,11 @@ public class RemoteApplicationSupport {
         }
     }
 
+    /**
+     * Hands each view its form data. A view that cannot take what the client sent is skipped, as a malformed event is;
+     * one whose presenter fails is shown as a failing event is. Either way the others are synced and the request goes
+     * on: its events run and it is answered.
+     */
     private void syncScopes(Map<String, Object> request) {
         this.lock.lock();
         try {
@@ -675,7 +726,16 @@ public class RemoteApplicationSupport {
                 if (view != null && entry.getValue() instanceof Map) {
                     @SuppressWarnings("unchecked")
                     var formData = (Map<String, Object>) entry.getValue();
-                    view.syncClientToServer(formData);
+                    try {
+                        view.syncClientToServer(formData);
+                    } catch (ClientInputException e) {
+                        LOG.warn("Discarded the form data of a view of session {}: {}",
+                                RemoteAppSecurity.logName(this.getId()), e.getMessage());
+                        view.update();
+                    } catch (@SuppressWarnings("java:S1181") Throwable e) {
+                        this.owner.alertUnexpectedError(LOG, "syncing a view", e);
+                        view.update();
+                    }
                 }
             }
         } finally {
@@ -775,6 +835,17 @@ public class RemoteApplicationSupport {
                     }
                 }
 
+                json.endArray();
+            }
+
+            if (this.activeViewsDue) {
+                this.activeViewsDue = false;
+                this.lastActiveViewsSentAt = System.currentTimeMillis();
+                json.name("activeViews");
+                json.beginArray();
+                for (var vsid : this.viewMap.keySet()) {
+                    json.value(vsid);
+                }
                 json.endArray();
             }
         }

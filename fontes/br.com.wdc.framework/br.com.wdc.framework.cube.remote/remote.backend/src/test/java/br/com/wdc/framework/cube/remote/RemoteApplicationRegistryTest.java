@@ -28,6 +28,11 @@ public class RemoteApplicationRegistryTest {
         final String id;
         RemoteApplicationRegistry<FakeApp> registry;
         boolean released;
+        boolean attached;
+        boolean expired;
+        int releases;
+        int extended;
+        Error releaseFailure;
 
         FakeApp(String id) {
             this.id = id;
@@ -55,7 +60,21 @@ public class RemoteApplicationRegistryTest {
 
         @Override
         public boolean claimIfIdle() {
-            return !released; // no socket ever holds it
+            if (released || attached) {
+                return false;
+            }
+            released = true;
+            return true;
+        }
+
+        @Override
+        public boolean isExpired(long now) {
+            return expired;
+        }
+
+        @Override
+        public void extendLife() {
+            extended++;
         }
 
         @Override
@@ -65,8 +84,12 @@ public class RemoteApplicationRegistryTest {
 
         @Override
         public void release() {
+            releases++;
             released = true;
-            registry.remove(id);
+            if (releaseFailure != null) {
+                throw releaseFailure;
+            }
+            registry.remove(id, this);
         }
 
         @Override
@@ -113,7 +136,7 @@ public class RemoteApplicationRegistryTest {
             var app = new FakeApp(id);
             app.registry = null;
             // what an application does when making a session fails: it releases it, which takes it out of the registry
-            failingRegistry[0].remove(id);
+            failingRegistry[0].remove(id, app);
             throw new IllegalStateException("the session could not start");
         });
         failingRegistry[0] = failing;
@@ -125,4 +148,54 @@ public class RemoteApplicationRegistryTest {
 
     @SuppressWarnings("unchecked")
     private final RemoteApplicationRegistry<FakeApp>[] failingRegistry = new RemoteApplicationRegistry[1];
+
+    /**
+     * The expiry sweep releases an expired session no socket holds and extends one a socket holds; a session whose
+     * release throws — an {@code Error} included — does not stop the sweep, which runs on a periodic task.
+     */
+    @Test
+    public void theExpirySweep_releasesTheIdle_extendsTheAttached_andSurvivesAFailure() {
+        var failing = registry.getOrCreate("failing", Map.of());
+        failing.expired = true;
+        failing.releaseFailure = new AssertionError("release failed");
+        var idle = registry.getOrCreate("idle", Map.of());
+        idle.expired = true;
+        var attached = registry.getOrCreate("attached", Map.of());
+        attached.expired = true;
+        attached.attached = true;
+        var alive = registry.getOrCreate("alive", Map.of());
+
+        registry.removeExpireds();
+
+        assertEquals(1, idle.releases);
+        assertNull(registry.get("idle"));
+        assertEquals(0, attached.releases);
+        assertEquals(1, attached.extended);
+        assertEquals(0, alive.releases);
+        assertEquals(1, failing.releases);
+        assertNull("taken out before its release, which failed", registry.get("failing"));
+    }
+
+    /** A close, the expiry and a client gone elsewhere may each come to a session: it is released once. */
+    @Test
+    public void aSessionIsReleasedOnce_whoeverComesToIt() {
+        var app = registry.getOrCreate("tab-1", Map.of());
+
+        assertTrue(registry.releaseIfIdle(app));
+        assertFalse(registry.releaseIfIdle(app));
+        assertFalse(registry.releaseIdle("tab-1"));
+        assertEquals(1, app.releases);
+    }
+
+    /** A session released late takes out of the registry only itself, never the one made since under its id. */
+    @Test
+    public void aLateRelease_leavesTheSessionMadeSinceInPlace() {
+        var old = registry.getOrCreate("tab-1", Map.of());
+        registry.remove("tab-1", old);
+        var made = registry.getOrCreate("tab-1", Map.of());
+
+        old.release();
+
+        assertSame(made, registry.get("tab-1"));
+    }
 }

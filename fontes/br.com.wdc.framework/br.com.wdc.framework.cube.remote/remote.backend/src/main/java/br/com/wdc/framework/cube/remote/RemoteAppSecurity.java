@@ -85,7 +85,7 @@ public final class RemoteAppSecurity {
         var random = new byte[32];
         RANDOM.nextBytes(random);
         var part1 = Base62.BEAN.encodeToString(random);
-        return part1 + "." + sign(part1);
+        return part1 + "." + signFor(SESSION_ID, part1);
     }
 
     /** Whether the text is a session id this host (or one with the same key) made. */
@@ -97,23 +97,41 @@ public final class RemoteAppSecurity {
         if (dot <= 0 || dot != sessionId.lastIndexOf('.')) {
             return false;
         }
-        return verify(sessionId.substring(0, dot), sessionId.substring(dot + 1));
+        return verifyFor(SESSION_ID, sessionId.substring(0, dot), sessionId.substring(dot + 1));
     }
 
     // :: Signatures
 
-    /** The signature of a text: HMAC-SHA256, its first 16 bytes, in Base62. */
-    public String sign(String content) {
-        var mac = ChannelCrypto.hmacSha256(signingKey, content.getBytes(StandardCharsets.UTF_8));
+    /** What a session id's signature is for. */
+    private static final String SESSION_ID = "session-id";
+    /** What an address's signature is for. */
+    private static final String ADDRESS = "address";
+
+    /** The signature of an address the host sends ({@code uri}), which comes back to navigate. */
+    public String signAddress(String address) {
+        return signFor(ADDRESS, address);
+    }
+
+    /** Whether {@code signature} is the signature of the address, compared in constant time. */
+    public boolean verifyAddress(String address, String signature) {
+        return verifyFor(ADDRESS, address, signature);
+    }
+
+    /**
+     * The signature of a text for one purpose: HMAC-SHA256 of {@code purpose + "\n" + content}, its first 16 bytes, in
+     * Base62. The purpose keeps what is signed for one use from passing for another: an address the host signed is
+     * never a session id.
+     */
+    private String signFor(String purpose, String content) {
+        var mac = ChannelCrypto.hmacSha256(signingKey, (purpose + "\n" + content).getBytes(StandardCharsets.UTF_8));
         return Base62.BEAN.encodeToString(Arrays.copyOf(mac, SIGNATURE_LENGTH));
     }
 
-    /** Whether {@code signature} is the signature of {@code content}, compared in constant time. */
-    public boolean verify(String content, String signature) {
+    private boolean verifyFor(String purpose, String content, String signature) {
         if (content == null || signature == null) {
             return false;
         }
-        var expected = sign(content).getBytes(StandardCharsets.UTF_8);
+        var expected = signFor(purpose, content).getBytes(StandardCharsets.UTF_8);
         return MessageDigest.isEqual(expected, signature.getBytes(StandardCharsets.UTF_8));
     }
 }

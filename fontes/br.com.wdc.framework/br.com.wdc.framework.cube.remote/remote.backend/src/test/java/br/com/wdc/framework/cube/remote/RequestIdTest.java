@@ -13,6 +13,7 @@ public class RequestIdTest {
 
     @Test
     public void aWholeNumberInRange_isTheId() {
+        assertEquals("the first request of a page", Long.valueOf(0), RemoteApplicationSupport.requestIdOf(0.0));
         assertEquals(Long.valueOf(1), RemoteApplicationSupport.requestIdOf(1.0));
         assertEquals(Long.valueOf(42), RemoteApplicationSupport.requestIdOf(42L));
         assertEquals(Long.valueOf(RemoteApplicationSupport.MAX_REQUEST_ID),
@@ -21,7 +22,7 @@ public class RequestIdTest {
 
     @Test
     public void anythingElse_isNoId() {
-        for (Object value : new Object[] { null, 0.0, -1.0, 1.5, 1e20, Double.NaN, Double.POSITIVE_INFINITY,
+        for (Object value : new Object[] { null, -1.0, -0.5, 1.5, 1e20, Double.NaN, Double.POSITIVE_INFINITY,
                 (double) (1L << 53), "7", true }) {
             assertNull(String.valueOf(value), RemoteApplicationSupport.requestIdOf(value));
         }
