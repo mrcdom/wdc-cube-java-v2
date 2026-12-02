@@ -34,6 +34,7 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
+import br.com.wdc.framework.domain.repository.RowCap;
 import br.com.wdc.framework.commons.util.HasCriteria;
 import br.com.wdc.framework.commons.util.HasSlice;
 import br.com.wdc.framework.commons.function.ThrowingConsumer;
@@ -232,6 +233,11 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         if (childPrjBean == null) {
             return null;
         }
+        if (ctx.repeatsAnElementOf(childQuery)) {
+            // an item's purchase with its items again: every element would repeat the whole collection
+            throw new InvalidRequestException("The collection '" + fn
+                    + "' is asked from inside one of its own elements: read it from the element's parent instead");
+        }
 
         var childQueryBuilder = new JsonChildQueryBuilder<T, U>(ctx, table);
         if (childPrjBeans instanceof HasCriteria hasCriteria) {
@@ -259,10 +265,37 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
             limit = slice.getLimit();
             offset = slice.getOffset();
         }
+        if (limit != null && limit > RowCap.MAX_ROWS) {
+            throw new InvalidRequestException("'limit' of the collection '" + fn + "' above the maximum of "
+                    + RowCap.MAX_ROWS + " rows");
+        }
+        final var sliceLimit = limit;
+        final var sliceOffset = offset;
+        final var sliceOrder = order;
 
         return new JsonFieldEntry(fn,
-                DSL.field(childQuery.selectOrdered(ctx, childPrjBean, clause, order, limit, offset)),
+                DSL.field(ctx.within(childQuery, false,
+                        () -> childQuery.selectOrdered(ctx, childPrjBean, clause, sliceOrder, sliceLimit, sliceOffset))),
                 JsonFieldType.RAW_JSON);
+    }
+
+    /**
+     * The aggregated rows of a collection without a limit — or, when there are more than {@link RowCap#MAX_ROWS}, their
+     * count alone, a JSON number where the array would be: the reader of the collection refuses it
+     * ({@link #refuseCount}). The count comes from the aggregation already running, over the same rows: refused, not
+     * cut short — a collection cut at the cap would look complete.
+     */
+    static Field<String> capped(Field<String> rows) {
+        return DSL.field("CASE WHEN COUNT(*) > {0} THEN CAST(COUNT(*) AS VARCHAR(20)) ELSE {1} END", String.class,
+                DSL.inline(RowCap.MAX_ROWS), rows);
+    }
+
+    /** A count in place of a collection's rows: more than a collection brings ({@link #capped}). */
+    private static void refuseCount(String fn, JsonReader reader) throws IOException {
+        if (reader.peek() == JsonToken.NUMBER) {
+            throw new InvalidRequestException("The collection '" + fn + "' has more than " + RowCap.MAX_ROWS
+                    + " rows (" + reader.nextLong() + "): slice it with limit and offset");
+        }
     }
 
     private DSLContext requireDslContext() {
@@ -637,6 +670,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         });
 
         this.fieldSetterMap.put(fn, (bean, reader) -> {
+            refuseCount(fn, reader);
             if (reader.peek() == JsonToken.BEGIN_ARRAY) {
                 var beanSet = new LinkedHashSet<C>();
                 reader.beginArray();
@@ -674,6 +708,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         });
 
         this.fieldSetterMap.put(fn, (bean, reader) -> {
+            refuseCount(fn, reader);
             if (reader.peek() == JsonToken.BEGIN_ARRAY) {
                 var beanList = new ArrayList<C>();
                 reader.beginArray();
@@ -762,7 +797,8 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
             };
 
             fields.add(new JsonFieldEntry(fn,
-                    DSL.field(childQuery.select(ctx, childPrjBean, clause, false)), JsonFieldType.RAW_JSON));
+                    DSL.field(ctx.within(childQuery, true, () -> childQuery.select(ctx, childPrjBean, clause, false))),
+                    JsonFieldType.RAW_JSON));
         });
 
         this.fieldSetterMap.put(fn, (bean, reader) -> {
@@ -827,7 +863,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
                 var dialect = JsonDialect.of(ctx.dsl().dialect());
 
                 var prjField = isAgg
-                        ? dialect.jsonArrayAgg(projection(ctx, tbRoot, prjBean))
+                        ? capped(dialect.jsonArrayAgg(projection(ctx, tbRoot, prjBean)))
                         : projection(ctx, tbRoot, prjBean);
 
                 var joinStep = ctx.dsl()
@@ -842,8 +878,12 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
             public Field<String> projection(QueryContext ctx, T jooqTable, B prjBean) {
                 me.runLazyInit();
                 var entries = new ArrayList<JsonFieldEntry>();
-                me.fieldPrjList.accept(entries, ctx,
-                        prjBean != null ? prjBean : this.newProjectionBean(), jooqTable);
+                // the root of the path when this projection starts it (a relation or a collection pushed its own)
+                ctx.withRoot(this, () -> {
+                    me.fieldPrjList.accept(entries, ctx,
+                            prjBean != null ? prjBean : this.newProjectionBean(), jooqTable);
+                    return null;
+                });
                 var dialect = JsonDialect.of(ctx.dsl().dialect());
                 return dialect.jsonObject(entries);
             }
@@ -888,9 +928,10 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
                 // The ordering goes INSIDE the aggregation. Wrapping this query in a derived table — where a plain
                 // ORDER BY would fit — would put the correlation with the parent row out of reach: a derived table
                 // does not see the outer scope, and the database answers "column parent.id not found".
+                var rows = dialect.jsonArrayAgg(projection(ctx, tbRoot, prjBean), sort);
+                // without a limit, the cap holds: past it, the count instead of the rows (a slice is within it)
                 var agg = ctx.dsl()
-                        .select(dialect.jsonArrayAgg(projection(ctx, tbRoot, prjBean), sort)
-                                .as(me.tableName + "_json"))
+                        .select((limit == null ? capped(rows) : rows).as(me.tableName + "_json"))
                         .from(tbRoot);
                 whereClause.accept(tbRoot, agg);
                 var aggQuery = agg.getQuery();
