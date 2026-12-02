@@ -91,12 +91,13 @@ public final class DispatcherController {
             String sessionId = ctx.pathParam("id");
             // The connection takes the session's handler over in the same step that finds it: a close of the previous
             // connection, coming at the same time, then sees it superseded and leaves the handler in place
+            var replaced = new String[1];
             Handler handler = activeHandlers.compute(sessionId, (id, current) -> {
                 var taken = current != null ? current : new Handler(id, security, registry);
-                taken.activeWsSessionId = ctx.sessionId();
-                taken.wsSession = ctx;
+                replaced[0] = taken.takeOver(ctx);
                 return taken;
             });
+            handler.letGoOfReplaced(replaced[0]);
             handler.onConnectOpen(ctx);
             LOG.debug("WebSocket dispatcher connected for session: {}", RemoteAppSecurity.logName(sessionId));
         } catch (Exception e) {
@@ -169,6 +170,36 @@ public final class DispatcherController {
             this.registry = registry;
         }
 
+        /**
+         * The connection becomes the session's: until its handshake it has no key. In one step with the handshake's
+         * check ({@link #handshake}), so a handshake of the connection replaced, still under way, never puts its key or
+         * its socket in place of this one's.
+         *
+         * @return the id of the connection it replaced, or {@code null}
+         */
+        synchronized String takeOver(WsConnectContext ctx) {
+            var previous = this.activeWsSessionId;
+            this.activeWsSessionId = ctx.sessionId();
+            this.wsSession = ctx;
+            this.channelKey = null;
+            return previous;
+        }
+
+        /**
+         * The session lets go of the connection a newer one replaced: what is written goes to no dead or stale socket,
+         * and with no socket the session expires as one whose client went away — unless the new connection's handshake
+         * attaches it first.
+         */
+        void letGoOfReplaced(String replacedWsId) {
+            if (replacedWsId == null) {
+                return;
+            }
+            RemoteApplication app = registry.get(appId);
+            if (app != null) {
+                app.detachWsSession(replacedWsId);
+            }
+        }
+
         void onConnectOpen(WsConnectContext ctx) {
             try {
                 String sessionId = ctx.pathParam("id");
@@ -184,9 +215,7 @@ public final class DispatcherController {
                     return;
                 }
 
-                // A new connection agrees on its own key in its first message
-                this.channelKey = null;
-
+                // A new connection agrees on its own key in its first message (the key was cleared on takeOver)
                 ctx.enableAutomaticPings(15, TimeUnit.SECONDS);
 
                 LOG.debug("WebSocket connection established for session: {} (wsId: {})", RemoteAppSecurity.logName(appId),
@@ -223,8 +252,9 @@ public final class DispatcherController {
                 long started = System.nanoTime();
                 boolean failed = true;
                 try {
-                    RemoteApplication app = getOrCreateApp(request);
-                    processRequest(app, request);
+                    var existing = registry.get(appId);
+                    RemoteApplication app = getOrCreateApp(existing, request);
+                    processRequest(app, request, app != existing);
                     failed = false;
                 } finally {
                     registry.messageHandled(System.nanoTime() - started, failed);
@@ -267,12 +297,13 @@ public final class DispatcherController {
                 }
 
                 RemoteApplication app = registry.get(appId);
-                // the application lets go of this connection only: one a reconnection attached meanwhile stays
-                if (app != null && app.detachWsSession(closingWsId)) {
-                    if (!app.isAuthenticated() || registry.isImmediateRelease()) {
-                        LOG.debug("Releasing session on disconnect: {} (authenticated={}, immediateRelease={})",
-                                RemoteAppSecurity.logName(appId), app.isAuthenticated(), registry.isImmediateRelease());
-                        app.release();
+                if (app != null) {
+                    // the application lets go of this connection only: one a reconnection attached meanwhile stays.
+                    // It may hold none already — this connection closed before its handshake, after replacing the one
+                    // attached — and is released all the same: its client is gone
+                    app.detachWsSession(closingWsId);
+                    if ((!app.isAuthenticated() || registry.isImmediateRelease()) && registry.releaseIfIdle(app)) {
+                        LOG.debug("Released session on disconnect: {}", RemoteAppSecurity.logName(appId));
                     }
                 }
                 LOG.debug("WebSocket connection closed for session: {}", RemoteAppSecurity.logName(appId));
@@ -283,8 +314,8 @@ public final class DispatcherController {
         }
 
         /**
-         * Whether the error is the connection's: the socket's input or output failing ({@code IOException} —
-         * a closed channel, a broken pipe, a reset), alone or as the cause of another.
+         * Whether the error is the network's: the socket's input or output failing ({@code IOException} — a closed
+         * channel, a broken pipe, a reset), alone or as the cause of another.
          */
         static boolean isDisconnection(Throwable error) {
             for (var e = error; e != null; e = e.getCause() == e ? null : e.getCause()) {
@@ -300,19 +331,14 @@ public final class DispatcherController {
                 ctx.disableAutomaticPings();
                 Throwable error = ctx.error();
 
-                // The connection failed under a write or a read (the client went away, the network dropped it): routine,
-                // and nothing failed in the session — its user, once reconnected, gets no alert
+                // An error of the connection itself: the network dropped it (routine), or the client broke the protocol
+                // (a frame too large, invalid UTF-8) or went quiet past the idle timeout. Nothing failed in the session,
+                // and its user, once reconnected, gets no alert; the connection closes and its close lets go of it
                 if (isDisconnection(error)) {
                     LOG.debug("WebSocket closed abruptly for session {}: {}", RemoteAppSecurity.logName(appId),
                             error.getMessage());
-                    return;
-                }
-
-                LOG.warn("WebSocket error for session {}: {}", RemoteAppSecurity.logName(appId), error.getMessage(), error);
-
-                RemoteApplication app = registry.get(appId);
-                if (app != null) {
-                    app.alertUnexpectedError(LOG, error.getMessage(), error);
+                } else {
+                    LOG.warn("WebSocket error for session {}: {}", RemoteAppSecurity.logName(appId), error.toString());
                 }
             } catch (Exception e) {
                 LOG.error("Error in WebSocket error handler", e);
@@ -384,23 +410,34 @@ public final class DispatcherController {
                 return;
             }
 
-            this.channelKey = key;
-            ctx.send("{\"protocol\":" + PROTOCOL + ",\"serverKey\":\"" + serverKey + "\"}");
+            RemoteApplication app;
+            synchronized (this) {
+                // A connection a newer one replaced while this handshake was under way: its key and its socket stay
+                // out — the newer connection's handshake agrees on its own
+                if (!ctx.sessionId().equals(this.activeWsSessionId)) {
+                    return;
+                }
+                this.channelKey = key;
+                ctx.send("{\"protocol\":" + PROTOCOL + ",\"serverKey\":\"" + serverKey + "\"}");
 
-            RemoteApplication app = registry.get(appId);
+                app = registry.get(appId);
+                if (app != null) {
+                    app.getDataSecurity().useKey(key);
+                    app.setWsSession(this.wsSession);
+                    app.resetForReconnect();
+                }
+            }
             if (app != null) {
-                app.getDataSecurity().useKey(key);
-                app.setWsSession(this.wsSession);
-                app.resetForReconnect();
                 registry.arrived(appId);
             }
         }
 
-        private RemoteApplication getOrCreateApp(Map<String, Object> request) {
-            RemoteApplication app = registry.get(appId);
+        /** The session the message goes to: {@code existing}, or one made from the message. */
+        private RemoteApplication getOrCreateApp(RemoteApplication existing, Map<String, Object> request) {
+            RemoteApplication app = existing;
             if (app != null && app.isReleased()) {
                 // let go of while this connection was coming (it moved to another instance meanwhile): made anew
-                registry.remove(appId);
+                registry.remove(appId, app);
                 app = null;
             }
 
@@ -418,8 +455,13 @@ public final class DispatcherController {
             return app;
         }
 
-        private void processRequest(RemoteApplication app, Map<String, Object> request) {
+        /** Carries the request out — or, when the session was made from it, answers it ({@code sendCreationResponse}). */
+        private void processRequest(RemoteApplication app, Map<String, Object> request, boolean madeFromIt) {
             try {
+                if (madeFromIt) {
+                    app.sendCreationResponse(request);
+                    return;
+                }
                 app.sendResponse(request);
             } catch (Exception processingError) {
                 LOG.error("Error processing WebSocket message", processingError);

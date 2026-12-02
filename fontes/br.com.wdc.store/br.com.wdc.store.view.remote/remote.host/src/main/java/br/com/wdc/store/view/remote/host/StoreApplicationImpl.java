@@ -107,14 +107,16 @@ public class StoreApplicationImpl extends StoreApplication implements RemoteAppl
 
 	@Override
 	public void release() {
+		if (!this.support.release()) {
+			return; // released already: a close, the expiry and a client gone elsewhere may each come to it
+		}
 		try {
-			this.support.release();
 			this.cleanUp.run();
 			super.release();
 		} catch (Exception caught) {
 			LOG.error("Running removeInstanceAction", caught);
 		} finally {
-			registry.remove(this.getId());
+			registry.remove(this.getId(), this);
 			LOG.info("Application removed: {}", RemoteAppSecurity.logName(this.getId()));
 		}
 	}
@@ -132,7 +134,7 @@ public class StoreApplicationImpl extends StoreApplication implements RemoteAppl
 	public static StoreApplicationImpl createApp(String appId, Map<String, Object> request) {
 		var app = new StoreApplicationImpl(appId);
 		try {
-			app.cleanUp.push(() -> registry.remove(appId));
+			app.cleanUp.push(() -> registry.remove(appId, app));
 			app.support.setTimeSpan(registry.getSessionTimeSpan());
 
 			// The connection's key, before the bootstrap storage, which comes ciphered with it

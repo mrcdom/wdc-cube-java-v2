@@ -95,13 +95,13 @@ The `appId` is self-verifying (it carries its own signature), so the server dete
 
 ```
 part1 = base62( 32 random bytes from a cryptographic generator )
-part2 = sign( part1 )
+part2 = sign( "session-id", part1 )
 appId = part1 + "." + part2
 ```
 
-Where `sign(text)` = `base62( first 16 bytes of HMAC-SHA256( signingKey, utf8_bytes(text) ) )` (see §4).
+Where `sign(purpose, text)` = `base62( first 16 bytes of HMAC-SHA256( signingKey, utf8_bytes(purpose + "\n" + text) ) )` (see §4). The purpose keeps what is signed for one use from passing for another: an address the server signed (§13) is never a session id.
 
-**Validation (server, in the WebSocket `onConnect`):** the path's `appId` must be non-empty, have exactly one `.`, and `part2` must equal `sign(part1)`, compared in constant time. Otherwise → close with code `4001 reload_required`.
+**Validation (server, in the WebSocket `onConnect`):** the path's `appId` must be non-empty, have exactly one `.`, and `part2` must equal `sign("session-id", part1)`, compared in constant time. Otherwise → close with code `4001 reload_required`.
 
 Without the server's signing key, it is impossible to produce a valid `part2` for a chosen `part1`.
 
@@ -231,17 +231,17 @@ The server keeps a map of active handlers per `appId`. Each handler holds `appId
 - **onConnect:**
   1. Finds or creates the session handler.
   2. Validates the `appId` (non-empty, matches the path, signature checksum — §3). Failure → close with `4001 reload_required`.
-  3. Forgets any key of a previous connection: this one agrees on its own.
-  4. Enables automatic pings every 15 s.
-  5. Registers the connection as active.
+  3. Registers the connection as active and forgets any key of a previous connection — this one agrees on its own — in one step with the handshake's check (below).
+  4. Detaches the connection it replaced from the session's application, if that one was attached: nothing more is written to it, and a session whose connections are all gone expires (or is released) as one whose client went away.
+  5. Enables automatic pings every 15 s.
 
-- **onMessage:** ignores a message from a connection a newer one replaced. On a connection without a key, the message is the handshake (§6): it is answered, the key is derived, and if the session's application already exists it gets the new key, is reattached, and is **reinitialized for reconnection** (§15). Afterwards, it creates/retrieves the session's application (handing it the connection key and the connection on creation), extends the session's life, and processes the request (§8). A message does not attach its connection to an application that already exists — the handshake did: a message of a replaced connection, still being handled when the reconnection's handshake comes, would otherwise put the dead connection back in place of the live one, and the answers would go to it.
+- **onMessage:** ignores a message from a connection a newer one replaced. On a connection without a key, the message is the handshake (§6): it is answered, the key is derived, and if the session's application already exists it gets the new key, is reattached, and is **reinitialized for reconnection** (§15). A handshake completes only while its connection is still the session's, in one step with a newer connection's taking over: the handshake of a replaced connection, still under way, never puts its key or its socket in place of the newer one's. Afterwards, it creates/retrieves the session's application (handing it the connection key and the connection on creation), extends the session's life, and processes the request (§8). **The message a session is made from is answered, not carried out:** the session was made from the address in it (§15.3), so its events — aimed at views of a session that no longer exists — are not run; it is answered with its `requestId`, as a request carried out, and the client stops waiting for it. A message does not attach its connection to an application that already exists — the handshake did: a message of a replaced connection, still being handled when the reconnection's handshake comes, would otherwise put the dead connection back in place of the live one, and the answers would go to it.
 
 - **What the client gets wrong is discarded, not failed on.** A message that is not one JSON object, or whose `event` is not a list of strings, is discarded with one warning in the log; so is an `event` item out of the `"<vsid>:<integer>"` shape, a view's formData that is not an object, an event code the view does not handle, and a form value its action cannot convert. The session goes on and its user sees no alert — nothing failed on the server. An error alert (`-1`, §10.2) is left for what does fail there.
 
-- **onClose:** disables pings. If the closing connection is **not** the active one (the typical F5 case, in which a new connection replaced the old one), the close is **ignored**, so as not to bring down the freshly reconnected session. Otherwise, it removes the handler and detaches the connection from the application — only that connection: one a reconnection attached meanwhile stays; if the session is **not** authenticated **or** the server is in immediate-release mode → releases the session. A connection takes the session's handler over (onConnect) and a close removes it in one atomic step each, so a close that comes while a reconnection is taking over is either before it or after it, never between.
+- **onClose:** disables pings. If the closing connection is **not** the active one (the typical F5 case, in which a new connection replaced the old one), the close is **ignored**, so as not to bring down the freshly reconnected session. Otherwise, it removes the handler and detaches the connection from the application — only that connection: one a reconnection attached meanwhile stays; if then no connection holds the session (it may hold none already: this connection replaced the attached one and closed before its handshake) and the session is **not** authenticated **or** the server is in immediate-release mode → releases the session. A close, the expiry sweep and a client gone to another instance release a session through one step that claims it — together with a connection attaching — takes it out of the registry and releases it: at most one of them releases it, and a reconnection never attaches to a session being torn down. A connection takes the session's handler over (onConnect) and a close removes it in one atomic step each, so a close that comes while a reconnection is taking over is either before it or after it, never between.
 
-- **onError:** an error of the connection itself — its input or output failing (`IOException`: a closed channel, a broken pipe, a reset), as when the client drops in the middle of a response — is routine: logged at debug, with no alert, since nothing failed in the session. Other errors produce a warning and an unexpected-error alert to the session.
+- **onError:** an error of the connection itself never alerts the session's user — nothing failed in the session, and the connection closes. Its input or output failing (`IOException`: a closed channel, a broken pipe, a reset), as when the client drops in the middle of a response, is routine and logged at debug; a protocol error of the client (a frame too large, invalid UTF-8) or the idle timeout is logged as a warning.
 
 ### 7.3 Client Side — State Machine
 
@@ -265,7 +265,7 @@ Every message is **one JSON object**. Recognized fields (all optional, combinabl
 |---|---|---|
 | `ping` | `boolean` | Keep-alive. If `true` (the boolean; any other value is not a ping), the server extends the session's life and answers the ping (§9.2); it does **not** process events. |
 | `protocol`, `clientKey` | `number`, `string` | Only in the handshake, the 1st message of a connection (§6). |
-| `requestId` | integer, 1 to 2^53−1 | Monotonically increasing id. Requests with `requestId <= lastRequestId`, or without a valid one (absent, not a number, not whole, out of range), are **discarded** (idempotency/dedup); a value out of range is never rounded, which would take it for a larger id than any to come. |
+| `requestId` | integer, 0 to 2^53−1 | Monotonically increasing id. Requests with `requestId <= lastRequestId`, or without a valid one (absent, not a number, not whole, out of range), are **discarded** (idempotency/dedup); a value out of range is never rounded, which would take it for a larger id than any to come. |
 | `event` | `string[]` | List of events, each item `"<vsid>:<eventCode>"`. Repeated items are counted. |
 | `"<vsid>"` | `object` | For each vsid present as a top-level key, the value is that view's **formData** (client→server synchronization). |
 | `storage` | `object` | Client storage bootstrap (§14), with `session` / `persistent` / `persistent-secure` sub-objects. |
@@ -356,7 +356,7 @@ Sent in response to `{ ping: true }`. Conditional fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `releasedViews` | `string[]` | vsids of views released since the last send (*eager* GC on the client). |
-| `activeViews` | `string[]` | Snapshot of **all** live views. Sent periodically (every ~5 min) for reconciliation/full GC on the client. |
+| `activeViews` | `string[]` | Snapshot of **all** live views. Sent periodically (every ~5 min) for reconciliation/full GC on the client, and in the first write after a connection attaches again (§15.3) — what went to the dead connection, the views it released among them, may never have arrived. Any message may carry it. |
 
 ---
 
@@ -439,11 +439,11 @@ The **server is the authority** over which views exist. The client never creates
 
 Navigation is **server-driven** and the URL is **signed** to prevent the client from forcing places it was not granted.
 
-**Emission (server → client):** when updating the history, the server builds the intent (place + parameters), computes `sign = sign(intent.toString())` (§3: HMAC-SHA256 with the signing key, 16 bytes, Base62), injects the `sign=<...>` parameter into the intent, and sends the result in the `uri` field. The address is the name of the deepest place plus its query string (`CubeIntent.toString()`), e.g. `product?pr-id=42&sign=AbC123`.
+**Emission (server → client):** when updating the history, the server builds the intent (place + parameters), computes `sign = sign("address", intent.toString())` (§3: HMAC-SHA256 with the signing key, 16 bytes, Base62), injects the `sign=<...>` parameter into the intent, and sends the result in the `uri` field. The address is the name of the deepest place plus its query string (`CubeIntent.toString()`), e.g. `product?pr-id=42&sign=AbC123`.
 
 **Reception (client → server):** the client navigates by sending `p.path` (the URI with `sign`) via events `-1`/`-2` on the Browser View. The server:
 1. Parses the path and **removes** the `sign` parameter (the received signature).
-2. Recomputes `expected = sign(intent.toString())` and compares it in constant time.
+2. Recomputes `expected = sign("address", intent.toString())` and compares it in constant time.
 3. If the received signature ≠ expected → the URL was tampered with: the client's intent is **discarded** and the server navigates to its current state instead (the last place with the parameters the presenters publish; the root place when there is none), forcing a history update. This way, the client cannot forge navigation to arbitrary unsigned parameters/places.
 
 **Reflection in the history (browser):** the `uri` field is applied to the browser history as a hash (`#`): *replace* on the first URI response and on navigation coming from back/forward; *push* in all other cases. The shell derives the initial route from the URL hash at boot.
@@ -519,10 +519,10 @@ The goal is that, for the user, an F5 (or a reconnection) is imperceptible: same
 2. If the session's application is still alive: it reattaches the new connection and **reinitializes the session for reconnection**:
    - forces resending the `uri` (clears the last sent fragment);
    - marks the history as dirty;
-   - clears the `releasedViews` queue;
+   - clears the `releasedViews` queue, and has the next write carry `activeViews` instead — the full list supersedes the releases, including any written to the dead connection;
    - marks **all** views as dirty → the next flush resends **every scope**.
 3. **Old (superseded) connection:** the previous connection's `onClose` is ignored if it is no longer the active one, avoiding bringing down the freshly reconnected session.
-4. **If the session expired** (removed by TTL without a connection, released when the connection dropped, or held by another instance): the application is **recreated**, after the handshake, from the bootstrap `storage` and the address in it (`p.path`, or the `event -1` of a new page), reconstituting the state. If the server is full → `4003 capacity_exceeded`.
+4. **If the session expired** (removed by TTL without a connection, released when the connection dropped, or held by another instance): the application is **recreated**, after the handshake, from the bootstrap `storage` and the address in it (`p.path`, or the `event -1` of a new page), reconstituting the state; the message it was made from is answered with its `requestId` and its events are not run (§7.2). If the server is full → `4003 capacity_exceeded`.
 5. **Dedup:** the per-session `lastRequestId` discards requests with an id `<=` the one already processed. Taking an id is one atomic step: the replaced connection, still delivering a request, and the new one, to which the client sent it again, cannot both carry it out. In a recreated session, it restarts at `-1`.
 
 ### 15.4 Reconnection Backoff (Client)
@@ -628,8 +628,8 @@ This protocol was designed for multiple client platforms: **web browser, desktop
 | Key agreement | ECDH P-256, keys as Base64 X.509 SubjectPublicKeyInfo, ephemeral per connection |
 | Key derivation | HKDF-SHA256, salt = UTF-8 `appId`, info = `wdc-cube-remote/aes-256-gcm/v1`, 32 bytes |
 | Ciphered value | AES-256-GCM, 128-bit tag, random 12-byte IV per value, `Base64(IV ‖ ciphertext ‖ tag)` |
-| `sign(text)` | `base62( first 16 bytes of HMAC-SHA256(signingKey, utf8(text)) )` |
-| `appId` | `base62(32 rnd bytes) + "." + sign(part1)` |
+| `sign(purpose, text)` | `base62( first 16 bytes of HMAC-SHA256(signingKey, utf8(purpose + "\n" + text)) )`; purposes `session-id` and `address` |
+| `appId` | `base62(32 rnd bytes) + "." + sign("session-id", part1)` |
 | Signing key | `[remote] signingKey`, Base64 URL-safe, ≥ 32 bytes, generated on the first start |
 | Automatic WS pings | 15 s |
 | Client keep-alive | 15 s (80 ms debounce) |

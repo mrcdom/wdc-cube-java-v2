@@ -25,6 +25,7 @@ public class BackgroundFlushTest {
         final List<String> log;
         final AtomicBoolean dirtyQueued = new AtomicBoolean();
         boolean busy;
+        Error failure;
 
         FlushingApp(String id, List<String> log) {
             this.id = id;
@@ -34,6 +35,10 @@ public class BackgroundFlushTest {
         @Override
         public boolean flushDirtyViewsFromRegistry() {
             dirtyQueued.set(false);
+            if (failure != null) {
+                log.add(id + " failed");
+                throw failure;
+            }
             log.add(id + (busy ? " busy" : " flushed"));
             return !busy;
         }
@@ -93,5 +98,24 @@ public class BackgroundFlushTest {
         busy.busy = false;
         registry.executeBackgroundFlush();
         assertEquals(List.of("busy flushed"), log);
+    }
+
+    /**
+     * A session whose flush throws — an {@code Error} included — is logged and the others are served: the flush runs on
+     * a periodic task, which, once it throws, is never run again, and no session would get a push after it.
+     */
+    @Test
+    public void aSessionWhoseFlushThrows_doesNotStopTheFlush() {
+        var registry = new RemoteApplicationRegistry<FlushingApp>((id, request) -> null);
+        var log = new ArrayList<String>();
+        var failing = new FlushingApp("failing", log);
+        failing.failure = new AssertionError("Missing WebSocket Session");
+        var other = new FlushingApp("other", log);
+
+        registry.enqueueDirty(failing);
+        registry.enqueueDirty(other);
+        registry.executeBackgroundFlush();
+
+        assertEquals(List.of("failing failed", "other flushed"), log);
     }
 }

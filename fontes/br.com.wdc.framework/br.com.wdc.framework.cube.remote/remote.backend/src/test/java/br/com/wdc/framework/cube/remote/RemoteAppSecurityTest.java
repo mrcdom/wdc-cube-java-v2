@@ -47,18 +47,28 @@ public class RemoteAppSecurityTest {
 
     @Test
     public void aSignature_isTheContentsAndTheKeys() {
-        var signature = security.sign("receipt?purchaseId=5&made=true");
+        var signature = security.signAddress("receipt?purchaseId=5&made=true");
         assertFalse(signature.isEmpty());
-        assertEquals(signature, security.sign("receipt?purchaseId=5&made=true"));
-        assertNotEquals(signature, security.sign("receipt?purchaseId=6&made=true"));
+        assertEquals(signature, security.signAddress("receipt?purchaseId=5&made=true"));
+        assertNotEquals(signature, security.signAddress("receipt?purchaseId=6&made=true"));
         assertNotEquals(signature, RemoteAppSecurity.withKey(key(2))
-                .sign("receipt?purchaseId=5&made=true"));
+                .signAddress("receipt?purchaseId=5&made=true"));
 
-        assertTrue(security.verify("receipt?purchaseId=5&made=true", signature));
-        assertFalse(security.verify("receipt?purchaseId=6&made=true", signature));
-        assertFalse(security.verify("receipt?purchaseId=5&made=true", signature + "x"));
-        assertFalse(security.verify("receipt?purchaseId=5&made=true", ""));
-        assertFalse(security.verify("receipt?purchaseId=5&made=true", null));
-        assertFalse(security.verify(null, signature));
+        assertTrue(security.verifyAddress("receipt?purchaseId=5&made=true", signature));
+        assertFalse(security.verifyAddress("receipt?purchaseId=6&made=true", signature));
+        assertFalse(security.verifyAddress("receipt?purchaseId=5&made=true", signature + "x"));
+        assertFalse(security.verifyAddress("receipt?purchaseId=5&made=true", ""));
+        assertFalse(security.verifyAddress("receipt?purchaseId=5&made=true", null));
+        assertFalse(security.verifyAddress(null, signature));
+    }
+
+    /** What the host signed as an address never passes for a session id: one valid id, the same for everyone. */
+    @Test
+    public void anAddressTheHostSigned_isNoSessionId() {
+        var address = "login";
+        assertFalse(security.isSessionId(address + "." + security.signAddress(address)));
+        assertFalse(security.verifyAddress(address, security.newSessionId()
+                .substring(security.newSessionId()
+                        .indexOf('.') + 1)));
     }
 }

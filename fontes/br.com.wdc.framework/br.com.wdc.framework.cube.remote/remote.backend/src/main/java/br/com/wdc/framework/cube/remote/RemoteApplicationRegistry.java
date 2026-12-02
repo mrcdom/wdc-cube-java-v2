@@ -109,9 +109,22 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
      */
     public boolean releaseIdle(String appId) {
         var app = get(appId);
-        if (app == null || !app.claimIfIdle()) {
+        return app != null && releaseIfIdle(app);
+    }
+
+    /**
+     * Releases the session if no socket holds it, in one step: it is claimed ({@link RemoteApplication#claimIfIdle}, in
+     * one step with a socket attaching), taken out of the registry — itself, not a session made since under the same
+     * id — and released. A close, the expiry sweep and a client gone elsewhere all release through here, so only one of
+     * them, at most, releases it, and a reconnection never attaches to a session being torn down.
+     *
+     * @return {@code true} if this call released it
+     */
+    public boolean releaseIfIdle(RemoteApplication app) {
+        if (!app.claimIfIdle()) {
             return false;
         }
+        instanceMap.remove(app.getId(), app);
         app.release();
         return true;
     }
@@ -237,15 +250,16 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
     }
 
     /**
-     * Takes the session out of the registry. A session being made (its factory releasing it after a failure) is not in
+     * Takes the session out of the registry, if it is still the one registered under its id: a session released late
+     * never takes out the one made since in its place. A session being made (its factory releasing it after a failure) is not in
      * the registry yet: there is nothing to take out, and touching the map while it is being filled would hide the
      * failure behind the map's own.
      */
-    public T remove(String appId) {
-        if (appId != null && appId.equals(creating.get())) {
-            return null;
+    public boolean remove(String appId, RemoteApplication app) {
+        if (appId == null || appId.equals(creating.get())) {
+            return false;
         }
-        return instanceMap.remove(appId);
+        return instanceMap.remove(appId, app);
     }
 
     public void enqueueDirty(RemoteApplication app) {
@@ -282,24 +296,26 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
                 if (!app.flushDirtyViewsFromRegistry()) {
                     enqueueDirty(app); // busy now: the background flush takes it
                 }
-            } catch (Exception e) {
+            } catch (@SuppressWarnings("java:S1181") Throwable e) {
                 LOG.error("Immediate flush error for app {}", RemoteAppSecurity.logName(app.getId()), e);
             }
         });
     }
 
-    private void removeExpireds() {
+    /**
+     * Releases each expired session no socket holds, and extends the life of one a socket holds. Runs on a periodic
+     * task: whatever one session throws is logged and the sweep goes on — a periodic task that throws is never run
+     * again, and no session would expire after it.
+     */
+    void removeExpireds() {
         var now = System.currentTimeMillis();
-
-        var appIterator = instanceMap.values().iterator();
-        while (appIterator.hasNext()) {
-            var app = appIterator.next();
-            if (app.isExpired(now)) {
-                if (app.getWsSession() == null) {
-                    app.release();
-                } else {
+        for (var app : instanceMap.values()) {
+            try {
+                if (app.isExpired(now) && !releaseIfIdle(app)) {
                     app.extendLife();
                 }
+            } catch (@SuppressWarnings("java:S1181") Throwable e) {
+                LOG.error("Expiry error for app {}", RemoteAppSecurity.logName(app.getId()), e);
             }
         }
     }
@@ -307,6 +323,8 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
     /**
      * Flushes each dirty session, from this one thread. A session busy now (a slow action holds it, or its socket is slow
      * to take an answer) is not waited for: it goes back to the queue for the next tick, after the others are served.
+     * Whatever one session throws is logged and the others are served: a periodic task that throws is never run again,
+     * and no session would get a push after it.
      */
     void executeBackgroundFlush() {
         List<T> busy = null;
@@ -319,7 +337,7 @@ public final class RemoteApplicationRegistry<T extends RemoteApplication> {
                     }
                     busy.add(app);
                 }
-            } catch (Exception e) {
+            } catch (@SuppressWarnings("java:S1181") Throwable e) {
                 LOG.error("Background flush error for app {}", RemoteAppSecurity.logName(app.getId()), e);
             }
         }
