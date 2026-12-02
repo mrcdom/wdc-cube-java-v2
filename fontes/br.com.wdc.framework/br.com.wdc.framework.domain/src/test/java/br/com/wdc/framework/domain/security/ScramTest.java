@@ -51,8 +51,8 @@ public class ScramTest {
     public void theClientRecognizesTheServer_byItsSignature() {
         var salt = salt(7);
         var digest = PasswordUtil.hashPassword("secret", new JceCryptoProvider());
-        var verifier = scram.verifier(digest, salt, 64);
-        var challenge = new AuthenticationService.ChallengeResult("nonce-1", Base64.getEncoder().encodeToString(salt), 64,
+        var verifier = scram.verifier(digest, salt, ScramVerifier.DEFAULT_ITERATIONS);
+        var challenge = new AuthenticationService.ChallengeResult("nonce-1", Base64.getEncoder().encodeToString(salt), ScramVerifier.DEFAULT_ITERATIONS,
                 Instant.MAX);
 
         var response = scram.respond("john", "secret", challenge);
@@ -102,5 +102,26 @@ public class ScramTest {
             salt[i] = (byte) (i * step);
         }
         return salt;
+    }
+
+    /**
+     * A challenge out of bounds gets no proof: few iterations or a short salt (a proof cheap to attack offline, asked by
+     * whoever answers in the server's place), or a huge count (the client frozen working it).
+     */
+    @Test
+    public void aChallengeOutOfBounds_getsNoProof() {
+        var salt16 = Base64.getEncoder()
+                .encodeToString(new byte[16]);
+        var salt8 = Base64.getEncoder()
+                .encodeToString(new byte[8]);
+        for (var challenge : new AuthenticationService.ChallengeResult[] {
+                new AuthenticationService.ChallengeResult("n", salt16, 1, Instant.now()),
+                new AuthenticationService.ChallengeResult("n", salt16, Scram.MAX_ITERATIONS + 1, Instant.now()),
+                new AuthenticationService.ChallengeResult("n", salt8, ScramVerifier.DEFAULT_ITERATIONS, Instant.now()) }) {
+            org.junit.Assert.assertThrows(String.valueOf(challenge), IllegalArgumentException.class,
+                    () -> scram.respond("jdoe", "jdoe", challenge));
+        }
+        assertNotNull(scram.respond("jdoe", "jdoe", new AuthenticationService.ChallengeResult("n", salt16,
+                ScramVerifier.DEFAULT_ITERATIONS, Instant.now())));
     }
 }

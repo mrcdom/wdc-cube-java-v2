@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import br.com.wdc.framework.commons.http.HttpTransport;
@@ -44,7 +44,7 @@ public class OkHttpTransport implements HttpTransport {
     private final OkHttpClient client;
     private final AtomicReference<Supplier<String>> accessTokenSupplier = new AtomicReference<>();
     private final AtomicReference<Supplier<String>> txIdSupplier = new AtomicReference<>();
-    private final AtomicReference<BooleanSupplier> sessionRenewer = new AtomicReference<>();
+    private final AtomicReference<Predicate<String>> sessionRenewer = new AtomicReference<>();
     /** Client session id (per instance = per app), sent in X-Client-Id to identify the owner of anonymous transactions. */
     private final String clientId = java.util.UUID.randomUUID().toString();
 
@@ -70,7 +70,7 @@ public class OkHttpTransport implements HttpTransport {
     }
 
     @Override
-    public void setSessionRenewer(BooleanSupplier renewer) {
+    public void setSessionRenewer(Predicate<String> renewer) {
         this.sessionRenewer.set(renewer);
     }
 
@@ -147,7 +147,7 @@ public class OkHttpTransport implements HttpTransport {
         var token = auth == Auth.SESSION ? sessionToken() : givenToken;
         var inSession = auth == Auth.SESSION;
         var reply = execute(method, path, body, token, inSession);
-        if (reply.status() == 401 && inSession && token != null && renewSession()) {
+        if (reply.status() == 401 && inSession && token != null && renewSession(token)) {
             reply = execute(method, path, body, sessionToken(), true);
         }
         if (reply.status() / 100 != 2 && !passes(reply.status(), passing)) {
@@ -180,9 +180,9 @@ public class OkHttpTransport implements HttpTransport {
         }
     }
 
-    private boolean renewSession() {
+    private boolean renewSession(String refused) {
         var renewer = sessionRenewer.get();
-        return renewer != null && renewer.getAsBoolean();
+        return renewer != null && renewer.test(refused);
     }
 
     private String sessionToken() {

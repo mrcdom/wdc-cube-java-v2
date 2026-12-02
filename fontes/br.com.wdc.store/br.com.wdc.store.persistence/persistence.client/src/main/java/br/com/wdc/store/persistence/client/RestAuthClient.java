@@ -53,7 +53,7 @@ public class RestAuthClient {
 	/**
 	 * Renews the access token using the refresh token.
 	 */
-	public void refresh() {
+	public synchronized void refresh() {
 		if (refreshToken == null) {
 			throw new BusinessException("No refresh token available — login first");
 		}
@@ -65,7 +65,7 @@ public class RestAuthClient {
 	/**
 	 * Logout — ends the session on the server: it is revoked by its refresh token, which no longer renews it.
 	 */
-	public void logout() {
+	public synchronized void logout() {
 		if (refreshToken != null) {
 			try {
 				transport.postJsonPublic("/api/auth/logout", AuthJson.refreshRequest(refreshToken));
@@ -88,18 +88,24 @@ public class RestAuthClient {
 	}
 
 	/**
-	 * Renews the session with the refresh token, for the transport that got a 401 ({@code setSessionRenewer}).
+	 * Renews the session with the refresh token, for the transport that got a 401 ({@code setSessionRenewer}) with the
+	 * access token {@code refused}. One renewal at a time: a call refused while another renewed finds a new token
+	 * already, and does not renew again — which, with the refresh token spent, would fail.
 	 *
-	 * @return {@code true} when renewed; {@code false} when there is no session to renew or the server refused it
+	 * @return {@code true} when the session has a new access token; {@code false} when there is no session to renew or
+	 *         the server refused it
 	 */
-	public boolean renew() {
+	public synchronized boolean renew(String refused) {
+		if (accessToken != null && !accessToken.equals(refused)) {
+			return true; // renewed meanwhile
+		}
 		if (refreshToken == null) {
 			return false;
 		}
 		try {
 			refresh();
 			return true;
-		} catch (RuntimeException refused) {
+		} catch (RuntimeException notRenewed) {
 			return false;
 		}
 	}

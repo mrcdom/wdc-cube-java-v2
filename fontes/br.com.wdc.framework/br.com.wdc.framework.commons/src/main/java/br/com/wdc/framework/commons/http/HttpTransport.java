@@ -1,6 +1,6 @@
 package br.com.wdc.framework.commons.http;
 
-import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -28,11 +28,12 @@ public interface HttpTransport {
 	}
 
 	/**
-	 * Sets what renews the session when an authenticated call is refused with 401 — its access token expired. It
-	 * returns {@code true} when the session was renewed: the transport then repeats the call once, with the access token
-	 * the supplier gives now. {@code false}: the refusal rises.
+	 * Sets what renews the session when an authenticated call is refused with 401 — its access token expired. It gets
+	 * the access token refused, and returns {@code true} when the session now has another one — renewed by it, or by
+	 * another call refused at the same time: the transport then repeats the call once, with the access token the
+	 * supplier gives now. {@code false}: the refusal rises.
 	 */
-	default void setSessionRenewer(BooleanSupplier renewer) {
+	default void setSessionRenewer(Predicate<String> renewer) {
 		// default no-op for transports that handle an expired session some other way
 	}
 

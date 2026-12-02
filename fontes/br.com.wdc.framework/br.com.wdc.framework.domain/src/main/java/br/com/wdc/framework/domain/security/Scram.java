@@ -39,6 +39,11 @@ public final class Scram {
         return new Scram(crypto);
     }
 
+    /** The fewest iterations a client works a proof with: the verifiers' own count. */
+    public static final int MIN_ITERATIONS = ScramVerifier.DEFAULT_ITERATIONS;
+    /** The most: past it, a challenge would keep the client busy for nothing. */
+    public static final int MAX_ITERATIONS = 1_000_000;
+
     /** What both sides sign: the user and the server's nonce, so a proof is good for one user and one exchange. */
     public static String authMessage(String userName, String nonce) {
         return "n=" + userName + ",r=" + nonce;
@@ -122,8 +127,15 @@ public final class Scram {
      * signature to expect back.
      */
     public ClientResponse respond(String userName, String password, AuthenticationService.ChallengeResult challenge) {
-        var salted = saltedPassword(PasswordUtil.hashPassword(password, crypto),
-                Base64.getDecoder().decode(challenge.salt()), challenge.iterations());
+        var salt = Base64.getDecoder().decode(challenge.salt());
+        if (challenge.iterations() < MIN_ITERATIONS || challenge.iterations() > MAX_ITERATIONS
+                || salt.length < ScramVerifier.SALT_SIZE) {
+            // whoever answered in the server's place asks for a proof cheap to attack offline (few iterations, a short
+            // salt), or one that freezes the client (a huge count): no proof is made
+            throw new IllegalArgumentException("The sign-in challenge is out of bounds: " + challenge.iterations()
+                    + " iterations, a salt of " + salt.length + " bytes");
+        }
+        var salted = saltedPassword(PasswordUtil.hashPassword(password, crypto), salt, challenge.iterations());
         var authMessage = authMessage(userName, challenge.nonce());
         return new ClientResponse(
                 Base64.getEncoder().encodeToString(clientProof(salted, authMessage)),
