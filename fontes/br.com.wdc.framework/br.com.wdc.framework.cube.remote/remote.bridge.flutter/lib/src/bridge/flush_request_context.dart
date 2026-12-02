@@ -188,6 +188,11 @@ class FlushRequestContext {
           _refusedProtocol();
           return;
         }
+        if (closeCode == closeSessionReplaced) {
+          _dropChannel();
+          app.markOutdated(replaced: true);
+          return;
+        }
         _handleDisconnect('WebSocket closed (code: $closeCode)');
       },
     );

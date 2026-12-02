@@ -9,3 +9,7 @@ const int closeReloadRequired = 4001;
 
 /// Close code: the handshake did not carry a protocol version the host speaks.
 const int closeUnsupportedProtocol = 4002;
+
+/// Close code: another tab, window or app instance took the session over; this
+/// one stops, and does not reconnect, which would take it back.
+const int closeSessionReplaced = 4004;

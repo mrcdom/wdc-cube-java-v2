@@ -43,6 +43,7 @@ class _BrowserViewState extends BaseViewState<BrowserView> {
     final submitting = scope['submitting'] == true;
     final error = scope['error'] as Map<String, dynamic>?;
     final outdated = scope['outdated'] == true;
+    final replaced = scope['replaced'] == true;
     final alertId = (scope['alertId'] as num?)?.toInt() ?? 0;
     final alertArgs = (scope['alertArgs'] as List?)?.cast<String>() ?? const <String>[];
     final contentViewId = scope['contentViewId'] as String?;
@@ -50,7 +51,7 @@ class _BrowserViewState extends BaseViewState<BrowserView> {
     return Column(
       children: [
         if (submitting) const LinearProgressIndicator(),
-        if (outdated) const _OutdatedAlert(),
+        if (outdated) _OutdatedAlert(replaced: replaced),
         if (error != null && !outdated) _ConnectionAlert(error: error, onRetry: coordinator.connect),
         if (alertId != 0)
           _AppAlert(
@@ -120,15 +121,23 @@ class _AppAlert extends StatelessWidget {
 
 /// The host does not speak this client's protocol version: the page (or app)
 /// is out of date, and the client does not reconnect.
+/// The bridge stopped: the host refused its protocol version, or ([replaced])
+/// another tab, window or app instance took the session over.
 class _OutdatedAlert extends StatelessWidget {
-  const _OutdatedAlert();
+  final bool replaced;
+
+  const _OutdatedAlert({required this.replaced});
+
+  String get _messageKey => replaced
+      ? (kIsWeb ? MessageKeys.connectionReplacedPage : MessageKeys.connectionReplacedApp)
+      : (kIsWeb ? MessageKeys.connectionOutdatedPage : MessageKeys.connectionOutdatedApp);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(16),
       child: StatusBanner(
-        message: StoreI18n.text(kIsWeb ? MessageKeys.connectionOutdatedPage : MessageKeys.connectionOutdatedApp),
+        message: StoreI18n.text(_messageKey),
         severity: StatusSeverity.warning,
       ),
     );

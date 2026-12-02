@@ -131,6 +131,16 @@ public final class Messages {
         return Message.of(StoreMessages.CONNECTION_RECONNECTING_NOW);
     }
 
+    /** This session was opened somewhere else. Restart the app to continue here. */
+    public static Message connectionReplacedApp() {
+        return Message.of(StoreMessages.CONNECTION_REPLACED_APP);
+    }
+
+    /** This page was opened in another tab or window. Reload it to continue here. */
+    public static Message connectionReplacedPage() {
+        return Message.of(StoreMessages.CONNECTION_REPLACED_PAGE);
+    }
+
     /** Retry now */
     public static Message connectionRetryNow() {
         return Message.of(StoreMessages.CONNECTION_RETRY_NOW);

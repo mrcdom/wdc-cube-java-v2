@@ -47,6 +47,8 @@
   "connection.reconnectingInSeconds": "Reconnecting in {seconds}s...",
   "connection.reconnectingInMinutes": "Reconnecting in {minutes}m {seconds}s...",
   "connection.outdatedPage": "This page is out of date. Reload it to continue.",
+  "connection.replacedApp": "This session was opened somewhere else. Restart the app to continue here.",
+  "connection.replacedPage": "This page was opened in another tab or window. Reload it to continue here.",
   "connection.outdatedApp": "This app is out of date. Please update it to connect to the server.",
   "format.date": "MM/dd/yyyy",
   "format.dateTime": "MM/dd/yyyy h:mm a",

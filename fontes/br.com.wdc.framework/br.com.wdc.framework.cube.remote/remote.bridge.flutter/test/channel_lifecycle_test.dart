@@ -145,6 +145,30 @@ void main() {
     },
   );
 
+  test(
+    'close 4004: another instance took the session over; this one stops, says why, and does not reconnect',
+    () async {
+      final host = _Host();
+      var outdated = 0;
+      host.coordinator.onOutdated = () => outdated++;
+      host.coordinator.onStart();
+      await pumpEventQueue();
+      await host.nextSent();
+
+      host.channel.serverClose(closeSessionReplaced);
+      await pumpEventQueue();
+      expect(host.coordinator.isOutdated, isTrue);
+      expect(outdated, 1);
+      final browser = host.coordinator.viewMap[browserVsid]!.values;
+      expect(browser['outdated'], isTrue);
+      expect(browser['replaced'], isTrue);
+      host.coordinator.connect();
+      await pumpEventQueue();
+      expect(host.channels, hasLength(1));
+      host.coordinator.onStop();
+    },
+  );
+
   test('after close 4001, the shell moves to a new session id and the next connection opens on it', () async {
     final host = _Host();
     host.coordinator.onSessionInvalid = () {

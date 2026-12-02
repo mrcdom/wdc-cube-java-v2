@@ -232,7 +232,7 @@ The server keeps a map of active handlers per `appId`. Each handler holds `appId
   1. Finds or creates the session handler.
   2. Validates the `appId` (non-empty, matches the path, signature checksum — §3). Failure → close with `4001 reload_required`.
   3. Registers the connection as active and forgets any key of a previous connection — this one agrees on its own — in one step with the handshake's check (below).
-  4. Detaches the connection it replaced from the session's application, if that one was attached: nothing more is written to it, and a session whose connections are all gone expires (or is released) as one whose client went away.
+  4. Detaches the connection it replaced from the session's application, if that one was attached, and closes it with `4004 session_replaced` (§10.3): nothing more is written to it, a page still open on it stops and says so instead of staying silently frozen, and a session whose connections are all gone expires (or is released) as one whose client went away.
   5. Enables automatic pings every 15 s.
 
 - **onMessage:** ignores a message from a connection a newer one replaced. On a connection without a key, the message is the handshake (§6): it is answered, the key is derived, and if the session's application already exists it gets the new key, is reattached, and is **reinitialized for reconnection** (§15). A handshake completes only while its connection is still the session's, in one step with a newer connection's taking over: the handshake of a replaced connection, still under way, never puts its key or its socket in place of the newer one's. Afterwards, it creates/retrieves the session's application (handing it the connection key and the connection on creation), extends the session's life, and processes the request (§8). **The message a session is made from is answered, not carried out:** the session was made from the address in it (§15.3), so its events — aimed at views of a session that no longer exists — are not run; it is answered with its `requestId`, as a request carried out, and the client stops waiting for it. A message does not attach its connection to an application that already exists — the handshake did: a message of a replaced connection, still being handled when the reconnection's handshake comes, would otherwise put the dead connection back in place of the live one, and the answers would go to it.
@@ -390,6 +390,9 @@ They use the range reserved for applications (`4000–4999`):
 | `4001` | `reload_required` | Invalid/forged `appId`, or a handshake with an invalid `clientKey`. The client **must** discard the persisted `appId` and reload/restart to obtain a new `appId`. |
 | `4002` | `unsupported_protocol` | The handshake did not carry a protocol version the server speaks; it was answered with `{"error": "unsupported-protocol", "protocols": [...]}` (§6.1). The client **must not** reconnect: it tells the user the page (or app) is out of date. |
 | `4003` | `capacity_exceeded` | Server at its session limit. Equivalent to the init endpoint's HTTP `503 {"error":"capacity_exceeded"}`. |
+| `4004` | `session_replaced` | Another connection took the session over — a duplicated tab, another window, the same page reloaded (§7.2). The client **must not** reconnect, which would take the session back from the other: it stops and tells the user that the page was opened elsewhere, to be reloaded to continue there. |
+
+A client acts on a close code only when it comes on its **current** connection: one it let go of already — dropped and replaced by a reconnection — may be closed late by the server, and what it says is about no page.
 
 ---
 
@@ -580,7 +583,7 @@ This protocol was designed for multiple client platforms: **web browser, desktop
 - Cryptographic primitives: ECDH P-256 with keys as Base64 X.509 SubjectPublicKeyInfo; HKDF-SHA256 with the `appId` as salt and `wdc-cube-remote/aes-256-gcm/v1` as info; AES-256-GCM, **128-bit tag**, a **random 12-byte IV per value**, written `Base64(IV ‖ ciphertext ‖ tag)`.
 - WebSocket path `/dispatcher/{appId}` and (optional) `wdc` subprotocol.
 - Message fields in both directions (§8, §9), including `"#"` in the scope and `"<vsid>:<eventCode>"` in `event`, parsed on the **last** `:`.
-- Reserved event codes (`-1`, `-2`, `1`, `2`) and close codes (`4001`, `4002`, `4003`).
+- Reserved event codes (`-1`, `-2`, `1`, `2`) and close codes (`4001`, `4002`, `4003`, `4004`).
 - Three storage scopes (`session`, `persistent`, `persistent-secure`), with in-transit encryption for **all** of them and `secure` as an at-rest hint.
 - URL fragment signature (`sign`) — the client must **never** try to navigate to unsigned paths; it only echoes the `p.path` it received.
 
@@ -621,7 +624,7 @@ This protocol was designed for multiple client platforms: **web browser, desktop
 | Storage scopes on the wire | `session`, `persistent`, `persistent-secure` |
 | Storage namespace prefix | `~<shellId>:` (e.g. `~rr:`) |
 | Reserved eventCodes | `-1` start, `-2` historyChanged, `1` alertOk, `2` keepAlive |
-| Close codes | `4001 reload_required`, `4002 unsupported_protocol`, `4003 capacity_exceeded` |
+| Close codes | `4001 reload_required`, `4002 unsupported_protocol`, `4003 capacity_exceeded`, `4004 session_replaced` |
 | Capacity response (init) | HTTP `503 {"error":"capacity_exceeded"}` |
 | Protocol version | `1` (handshake field `protocol`) |
 | Handshake | `{"protocol": 1, "clientKey"}` → `{"protocol": 1, "serverKey"}`; refusal `{"error": "unsupported-protocol", "protocols": [1]}` |

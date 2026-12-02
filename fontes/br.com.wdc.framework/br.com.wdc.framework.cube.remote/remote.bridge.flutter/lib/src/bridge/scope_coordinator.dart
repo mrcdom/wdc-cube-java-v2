@@ -231,8 +231,10 @@ class ScopeCoordinator {
   }
 
   /// Called by the channel when the host refused this client's protocol
-  /// version: no reconnection, and the browser view learns it is out of date.
-  void markOutdated() {
+  /// version — or, with [replaced], when another tab, window or app instance
+  /// took the session over: no reconnection, and the browser view learns it
+  /// must be reloaded (`outdated`, and `replaced` saying why).
+  void markOutdated({bool replaced = false}) {
     if (isOutdated) return;
     isOutdated = true;
     isConnected = false;
@@ -241,6 +243,7 @@ class ScopeCoordinator {
     if (browserView != null) {
       browserView.removeField('error');
       browserView.patchField('outdated', true);
+      browserView.patchField('replaced', replaced);
     }
     onOutdated();
   }

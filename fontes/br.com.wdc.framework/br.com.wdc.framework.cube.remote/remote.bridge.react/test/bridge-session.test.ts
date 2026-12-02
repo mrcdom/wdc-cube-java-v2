@@ -203,3 +203,35 @@ test("a session taken clears the guard: a later 4001 reloads again", async () =>
   socket.hostClose(4001)
   expect(reload).toHaveBeenCalledTimes(1)
 })
+
+test("a session another tab took over (4004) stops this page, says so, and does not reconnect", async () => {
+  const app = newApp()
+  app.onStart()
+  const socket = await waitFor(() => FakeWebSocket.latest())
+  await connect(app, socket)
+
+  socket.hostClose(4004)
+
+  expect(app.contextExchanger.outdated).toBe(true)
+  const browser = app.viewMap.get("7b32e816a191:0")?.getValues() as Record<string, unknown>
+  expect(browser.outdated).toBe(true)
+  expect(browser.alertArgs).toEqual(["This page was opened in another tab or window. Reload it to continue here."])
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(FakeWebSocket.instances).toHaveLength(1)
+})
+
+test("what the host says on a connection the bridge let go of already is ignored", async () => {
+  const reload = vi.fn()
+  vi.stubGlobal("location", { ...globalThis.location, reload, hash: "" })
+  const app = newApp()
+  app.onStart()
+  const socket = await waitFor(() => FakeWebSocket.latest())
+  await connect(app, socket)
+  socket.onerror?.({}) // the connection dropped: the bridge lets go of it, and reconnects
+
+  socket.onclose?.({ code: 4004 }) // the host closes, late, the one a reconnection replaced
+  socket.onclose?.({ code: 4001 })
+
+  expect(app.contextExchanger.outdated).toBe(false)
+  expect(reload).not.toHaveBeenCalled()
+})

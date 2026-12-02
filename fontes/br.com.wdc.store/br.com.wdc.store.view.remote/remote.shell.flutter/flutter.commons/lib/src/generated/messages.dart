@@ -32,6 +32,8 @@ abstract final class MessageKeys {
   static const String connectionReconnectingInMinutes = 'connection.reconnectingInMinutes';
   static const String connectionReconnectingInSeconds = 'connection.reconnectingInSeconds';
   static const String connectionReconnectingNow = 'connection.reconnectingNow';
+  static const String connectionReplacedApp = 'connection.replacedApp';
+  static const String connectionReplacedPage = 'connection.replacedPage';
   static const String connectionRetryNow = 'connection.retryNow';
   static const String errorAccessDenied = 'error.accessDenied';
   static const String errorCartEmptyPurchase = 'error.cart.emptyPurchase';
@@ -129,6 +131,8 @@ const Map<String, Map<String, String>> _texts = {
     'connection.reconnectingInMinutes': 'Reconnecting in {minutes}m {seconds}s...',
     'connection.reconnectingInSeconds': 'Reconnecting in {seconds}s...',
     'connection.reconnectingNow': 'Reconnecting now...',
+    'connection.replacedApp': 'This session was opened somewhere else. Restart the app to continue here.',
+    'connection.replacedPage': 'This page was opened in another tab or window. Reload it to continue here.',
     'connection.retryNow': 'Retry now',
     'error.accessDenied': 'Access denied: {reason}',
     'error.cart.emptyPurchase': 'The cart must have at least one item to complete a purchase.',
@@ -224,6 +228,8 @@ const Map<String, Map<String, String>> _texts = {
     'connection.reconnectingInMinutes': 'Reconectando em {minutes}min {seconds}s...',
     'connection.reconnectingInSeconds': 'Reconectando em {seconds}s...',
     'connection.reconnectingNow': 'Reconectando agora...',
+    'connection.replacedApp': 'Esta sessão foi aberta em outro lugar. Reinicie o aplicativo para continuar aqui.',
+    'connection.replacedPage': 'Esta página foi aberta em outra aba ou janela. Recarregue-a para continuar aqui.',
     'connection.retryNow': 'Tentar agora',
     'error.accessDenied': 'Acesso negado: {reason}',
     'error.cart.emptyPurchase': 'O carrinho precisa ter pelo menos um item para concluir a compra.',
