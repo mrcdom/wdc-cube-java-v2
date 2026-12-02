@@ -128,7 +128,8 @@ public class GenerateJooqSchema {
 
     /**
      * Computes the output directory by walking up the directory tree from the {@code target/classes} of the reference
-     * class ({@code refClass}) until it finds the {@code src/main/java} of the {@code persistence.impl} module.
+     * class ({@code refClass}) until it finds the {@code src/main/java} of the {@code persistence.impl} module. When the
+     * class comes from the installed jar instead, the module is found from the working directory ({@code fontes/}).
      *
      * <p>
      * It does not depend on a fixed depth (e.g. {@code ../../}), so it survives refactorings of the Maven module
@@ -151,8 +152,14 @@ public class GenerateJooqSchema {
             }
             dir = dir.getParent();
         }
+        // the class came from the installed jar (~/.m2), not from the module: the module as seen from fontes/
+        Path fromFontes = Paths.get(System.getProperty("user.dir"))
+                .resolve("br.com.wdc.store/br.com.wdc.store.persistence/persistence.impl/src/main/java");
+        if (Files.isDirectory(fromFontes)) {
+            return fromFontes;
+        }
         throw new IllegalStateException(
                 "[jOOQ Codegen] src/main/java not found walking up from: " +
-                        Paths.get(location));
+                        Paths.get(location) + ", nor under " + Paths.get(System.getProperty("user.dir")));
     }
 }

@@ -6,6 +6,7 @@ import static br.com.wdc.store.persistence.impl.scheme.tables.EnUser.EN_USER;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import org.jooq.Condition;
 import org.jooq.SortField;
@@ -97,6 +98,7 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
 
         if (user.userName() != null) {
             step.set(EN_USER.USERNAME, user.userName());
+            step.set(EN_USER.USERNAME_KEY, loginKey(user.userName()));
         }
         if (user.password() != null) {
             step.set(EN_USER.PASSWORD, user.password());
@@ -109,6 +111,15 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
         }
 
         return step.execute() > 0;
+    }
+
+    /**
+     * The login as it is unique: trimmed, in lower case ({@code EN_USER.USERNAME_KEY}, under a unique constraint).
+     * "Admin" and "admin " are the same login — a second one is refused as taken — and a sign-in finds the user by it.
+     */
+    public static String loginKey(String userName) {
+        return userName.trim()
+                .toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -145,6 +156,7 @@ public class UserRepositoryImpl extends BaseRepositoryImpl  implements UserRepos
 
         if (changed(newBean, oldBean, projection, u -> u.userName())) {
             step.set(EN_USER.USERNAME, newBean.userName());
+            step.set(EN_USER.USERNAME_KEY, newBean.userName() == null ? null : loginKey(newBean.userName()));
             hasChanges = true;
         }
         // The column is required: a password without a value is never written, whatever the old state says. One read
