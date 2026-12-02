@@ -28,15 +28,17 @@ import br.com.wdc.store.persistence.impl.StoreDSLContext;
  * are forgotten.
  * <p>
  * Kept in the database ({@code EN_LOGIN_FAILURE}: the count and the last failure, in UTC), not in one instance's
- * memory: with several backend instances, attempts spread over them count as one. The wait is worked out from those
- * two when an attempt is checked, so the only write instances can race on is the count, and that is one
- * {@code UPDATE} that adds one. It complements the per-address limit of {@code /api/auth}, which can't tell a crowd of
+ * memory: with several backend instances, attempts spread over them count as one. Each attempt is counted when it is
+ * made, in one step with the check of the wait ({@link #attempt}), and a success clears the count. It complements the per-address limit of {@code /api/auth}, which can't tell a crowd of
  * addresses aiming at one account.
  */
 public final class LoginThrottle {
 
 	/** The width of {@code USERNAME}: a longer name is kept by its hash. */
 	private static final int MAX_KEY = 100;
+
+	/** Reads of the count an attempt makes at most, when other attempts keep counting before it. */
+	private static final int MAX_ROUNDS = 8;
 
 	private final int freeFailures;
 	private final Duration firstWait;
@@ -57,59 +59,59 @@ public final class LoginThrottle {
 		this.clock = clock;
 	}
 
-	/** Refuses the attempt while {@code userName} must wait: {@link TooManyRequestsException} with the seconds left. */
-	public void check(String userName) {
-		var row = dsl().select(EN_LOGIN_FAILURE.FAILURES, EN_LOGIN_FAILURE.LAST_FAILURE)
-				.from(EN_LOGIN_FAILURE)
-				.where(EN_LOGIN_FAILURE.USERNAME.eq(key(userName)))
-				.fetchOne();
-		if (row == null) {
-			return;
-		}
-		var last = row.value2().toInstant(ZoneOffset.UTC);
-		var now = Instant.now(clock);
-		if (last.plus(forgetAfter).isBefore(now)) {
-			return;
-		}
-		var wait = waitAfter(row.value1());
-		if (wait == null) {
-			return;
-		}
-		var left = Duration.between(now, last.plus(wait));
-		if (!left.isNegative() && !left.isZero()) {
-			throw new TooManyRequestsException("Too many failed sign-ins: try again later", (left.toMillis() + 999) / 1000);
-		}
-	}
-
-	public void failed(String userName) {
+	/**
+	 * An attempt to sign in as {@code userName}: refused while it must wait ({@link TooManyRequestsException} with the
+	 * seconds left), counted as a failure otherwise — until it succeeds ({@link #succeeded}), which clears the count.
+	 * The check and the count are one step: an {@code UPDATE} conditioned on the count and the instant read, so attempts
+	 * that come together — on one instance or several — are counted one after the other, and those past the free ones
+	 * wait, instead of all passing the check before any failure is counted.
+	 */
+	public void attempt(String userName) {
 		var key = key(userName);
-		var now = utc(Instant.now(clock));
-		var cutoff = utc(Instant.now(clock).minus(forgetAfter));
-		// add one (or start over, past forgetAfter); the first failure inserts, and one inserted meanwhile by another
-		// instance is counted on the next round
-		for (int attempt = 0; attempt < 3; attempt++) {
-			int updated = dsl().update(EN_LOGIN_FAILURE)
-					.set(EN_LOGIN_FAILURE.FAILURES, DSL.when(EN_LOGIN_FAILURE.LAST_FAILURE.lt(cutoff), DSL.inline(1))
-							.otherwise(EN_LOGIN_FAILURE.FAILURES.plus(1)))
-					.set(EN_LOGIN_FAILURE.LAST_FAILURE, now)
+		for (int round = 0; round < MAX_ROUNDS; round++) {
+			var row = dsl().select(EN_LOGIN_FAILURE.FAILURES, EN_LOGIN_FAILURE.LAST_FAILURE)
+					.from(EN_LOGIN_FAILURE)
 					.where(EN_LOGIN_FAILURE.USERNAME.eq(key))
+					.fetchOne();
+			var now = Instant.now(clock);
+			if (row == null) {
+				try {
+					dsl().insertInto(EN_LOGIN_FAILURE)
+							.set(EN_LOGIN_FAILURE.USERNAME, key)
+							.set(EN_LOGIN_FAILURE.FAILURES, 1)
+							.set(EN_LOGIN_FAILURE.LAST_FAILURE, utc(now))
+							.execute();
+					return;
+				} catch (ConstraintViolationException countedByAnother) {
+					continue; // another attempt counted first: read it again
+				}
+			}
+			var last = row.value2().toInstant(ZoneOffset.UTC);
+			var failures = last.plus(forgetAfter).isBefore(now) ? 0 : row.value1();
+			var wait = waitAfter(failures);
+			if (wait != null) {
+				var left = Duration.between(now, last.plus(wait));
+				if (!left.isNegative() && !left.isZero()) {
+					throw new TooManyRequestsException("Too many failed sign-ins: try again later",
+							(left.toMillis() + 999) / 1000);
+				}
+			}
+			int counted = dsl().update(EN_LOGIN_FAILURE)
+					.set(EN_LOGIN_FAILURE.FAILURES, failures + 1)
+					.set(EN_LOGIN_FAILURE.LAST_FAILURE, utc(now))
+					.where(EN_LOGIN_FAILURE.USERNAME.eq(key))
+					.and(EN_LOGIN_FAILURE.FAILURES.eq(row.value1()))
+					.and(EN_LOGIN_FAILURE.LAST_FAILURE.eq(row.value2()))
 					.execute();
-			if (updated == 1) {
+			if (counted == 1) {
 				return;
 			}
-			try {
-				dsl().insertInto(EN_LOGIN_FAILURE)
-						.set(EN_LOGIN_FAILURE.USERNAME, key)
-						.set(EN_LOGIN_FAILURE.FAILURES, 1)
-						.set(EN_LOGIN_FAILURE.LAST_FAILURE, now)
-						.execute();
-				return;
-			} catch (ConstraintViolationException insertedByAnotherInstance) {
-				// another instance inserted it first: update it on the next round
-			}
+			// another attempt counted between the read and the update: read again, and wait if it is past the free ones
 		}
+		throw new TooManyRequestsException("Too many sign-ins at once: try again", 1L);
 	}
 
+	/** The attempt succeeded: the count starts over. */
 	public void succeeded(String userName) {
 		dsl().deleteFrom(EN_LOGIN_FAILURE)
 				.where(EN_LOGIN_FAILURE.USERNAME.eq(key(userName)))

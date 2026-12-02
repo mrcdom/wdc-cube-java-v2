@@ -270,4 +270,54 @@ public class SessionsAcrossInstancesTest {
         assertNull("told, b drops its copies", b.resolveToken(two.accessToken()));
         assertNull(b.resolveToken(one.accessToken()));
     }
+
+    /**
+     * Inside the transaction that ends a user's sessions, their rows are deleted only at the commit: a request on
+     * another instance that reads one meanwhile holds it again. Once committed, it is let go of everywhere.
+     */
+    @Test
+    public void sessionsEndedInsideATransaction_areNotKeptByAReadBeforeTheCommit() throws Exception {
+        var one = signIn(a, a);
+
+        br.com.wdc.store.domain.StoreTransactions.BEAN.get()
+                .required(tx -> {
+                    a.endSessionsOf(DBReset.JOHN_DOE_ID);
+                    // another request, on its own connection, before the commit: the row is still there for it
+                    assertNotNull(onAnotherThread(() -> b.resolveToken(one.accessToken())));
+                });
+
+        assertNull("let go of at the commit", b.resolveToken(one.accessToken()));
+        assertNull(a.resolveToken(one.accessToken()));
+    }
+
+    /**
+     * A sign-in while the change that ends the user's sessions is not committed reads the user as it was: its session
+     * ends at the commit too.
+     */
+    @Test
+    public void aSignInBeforeTheCommit_endsWithTheOthers() throws Exception {
+        var during = new java.util.concurrent.atomic.AtomicReference<AuthResult>();
+
+        br.com.wdc.store.domain.StoreTransactions.BEAN.get()
+                .required(tx -> {
+                    a.endSessionsOf(DBReset.JOHN_DOE_ID);
+                    during.set(onAnotherThread(() -> signIn(b, b)));
+                });
+
+        assertNotNull(during.get());
+        assertNull(b.resolveToken(during.get()
+                .accessToken()));
+        assertNull(a.resolveToken(during.get()
+                .accessToken()));
+    }
+
+    /** Runs on another thread — another request, on its own connection — and returns what it returned. */
+    private static <T> T onAnotherThread(java.util.concurrent.Callable<T> task) {
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            return executor.submit(task)
+                    .get();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

@@ -126,8 +126,10 @@ public class UserApiController {
                 (row, projection) -> repo().fetchById(row.id(), projection));
         storablePassword(data.entity());
         boolean success = reachable && repo().update(data.entity(), null, data.projection());
-        if (success && (data.projection().roles() != null || data.projection().userName() != null)) {
-            // what the user's sessions decide with changed: they end, and a new sign-in carries the new roles
+        if (success && (data.projection().roles() != null || data.projection().userName() != null
+                || data.projection().password() != null)) {
+            // what the user's sessions were made from changed — the roles they decide with, the login, the password
+            // they were opened with: they end, and a new sign-in carries what the user is now
             endSessionsOf(data.entity().id());
         }
         var writer = new JsonStreamWriter();
