@@ -54,6 +54,7 @@
   "format.dateTime": "MM/dd/yyyy h:mm a",
   "format.dateUnavailable": "Date unavailable",
   "error.notANumber": "The given value is not a number!",
+  "error.signin.sessionEnded": "Your account was changed. Sign in again to continue.",
   "error.signin.unrecognized": "Username or password not recognized!",
   "error.signin.tooMany": "Too many failed sign-ins. Try again later.",
   "error.signin.tooManySeconds": "Too many failed sign-ins. Try again in {seconds} s.",

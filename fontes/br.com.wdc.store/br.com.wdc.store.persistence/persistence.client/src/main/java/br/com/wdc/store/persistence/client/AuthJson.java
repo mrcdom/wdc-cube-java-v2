@@ -95,6 +95,6 @@ public final class AuthJson {
             }
         }
         reader.endObject();
-        return new AuthResult(userId, accessToken, refreshToken, expiresAt, publicKey, serverSignature);
+        return new AuthResult(userId, accessToken, refreshToken, expiresAt, publicKey, serverSignature, null);
     }
 }

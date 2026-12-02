@@ -44,7 +44,10 @@ import io.javalin.Javalin;
 public class RemoteSessionLifecycleTest {
 
     @ClassRule
-    public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.LOCAL);
+    public static TestEnvironment env = new TestEnvironment(TestEnvironment.Mode.LOCAL).withSecurity();
+
+    @org.junit.Rule
+    public org.junit.rules.ExternalResource resetDb = new br.com.wdc.store.test.util.ResetDatabaseRule(env);
 
     private static final Defer CLEAN_UP = new Defer();
     private static RemoteApplicationRegistry<StoreApplicationImpl> registry;
@@ -229,5 +232,36 @@ public class RemoteSessionLifecycleTest {
         second.close();
         waitUntil("released once its last connection closed", () -> registry.get(appId) == null);
         assertNull(registry.get(appId));
+    }
+
+    /**
+     * The sessions of a user ended, and the user changed: the remote view signed in as that user is signed out, as an
+     * action of its own, and its page gets the login. One whose user did not change stays signed in.
+     */
+    @Test
+    public void aRemoteViewWhoseUserChanged_isSignedOut_whenTold() throws Exception {
+        var appId = newSessionId();
+        var tab = open(appId);
+        tab.handshake();
+        tab.send("{\"event\":[]}");
+        waitUntil("the session is made", () -> registry.get(appId) != null);
+        var app = registry.get(appId);
+        var subject = new br.com.wdc.store.presentation.presenter.open.login.structs.Subject();
+        subject.setId(br.com.wdc.store.scripts.sgbd.DBReset.JOHN_DOE_ID);
+        subject.setNickName("John Doe");
+        subject.setStamp("what jdoe was before the change");
+        app.getSupport()
+                .runAsAction(() -> app.setSubject(subject));
+
+        br.com.wdc.store.view.remote.host.RemoteHostBootstrap.signOutUser(br.com.wdc.store.scripts.sgbd.DBReset.JANE_ROE_ID);
+        Thread.sleep(200);
+        assertNotNull("another user's notice leaves it alone", app.getSubject());
+
+        br.com.wdc.store.view.remote.host.RemoteHostBootstrap.signOutUser(br.com.wdc.store.scripts.sgbd.DBReset.JOHN_DOE_ID);
+        waitUntil("signed out", () -> app.getSubject() == null);
+        assertNotNull("the page is told", tab.next(m -> m.has("uri") && m.get("uri")
+                .getAsString()
+                .startsWith("login")));
+        tab.close();
     }
 }

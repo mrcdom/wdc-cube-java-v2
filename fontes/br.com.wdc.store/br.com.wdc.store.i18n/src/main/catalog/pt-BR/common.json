@@ -54,6 +54,7 @@
   "format.dateTime": "dd/MM/yyyy HH:mm",
   "format.dateUnavailable": "Data indisponível",
   "error.notANumber": "O valor informado não é um número!",
+  "error.signin.sessionEnded": "Sua conta foi alterada. Entre de novo para continuar.",
   "error.signin.unrecognized": "Usuário ou senha não reconhecidos!",
   "error.signin.tooMany": "Muitas tentativas de entrada sem sucesso. Tente mais tarde.",
   "error.signin.tooManySeconds": "Muitas tentativas de entrada sem sucesso. Tente de novo em {seconds} s.",

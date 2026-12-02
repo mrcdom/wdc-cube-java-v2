@@ -13,6 +13,7 @@ import br.com.wdc.store.domain.user.UserRepository;
 import br.com.wdc.store.i18n.Messages;
 import br.com.wdc.store.presentation.StorageKeys;
 import br.com.wdc.store.presentation.StoreApplication;
+import br.com.wdc.store.presentation.presenter.open.login.LoginKeys;
 import br.com.wdc.store.presentation.presenter.open.login.structs.Subject;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 
@@ -90,10 +91,59 @@ public class RootPresenter extends AbstractCubePresenter<StoreApplication> {
                         .withUserId(authResult.userId())
                         .withProjection(Subject.projection()),
                 0, 1);
+        if (!authService.holdsSession()) {
+            authService.logout(authResult.refreshToken()); // presenters in the server keep no session of the API
+        }
         if (!users.isEmpty()) {
-            this.app.setSubject(Subject.create(users.get(0)));
+            var subject = Subject.create(users.get(0));
+            subject.setStamp(authResult.userStamp());
+            this.app.setSubject(subject);
             LOG.info("Auto-login successful for user: {}", authResult.userId());
         }
+    }
+
+    // :: The user changed
+
+    /**
+     * Signs the user out unless they are still what they signed in as ({@code Subject.stamp} against
+     * {@link AuthenticationService#userStamp}): for when the user's sessions were ended — the password, the roles or
+     * the login changed, or the user was deleted — or such a notice may have been missed. A user that cannot be checked
+     * is signed out. Without an authentication service there are no sessions, and nothing to check.
+     */
+    public void signOutIfChanged() {
+        var subject = this.app.getSubject();
+        var authService = AuthenticationService.BEAN.get();
+        if (subject == null || authService == null) {
+            return;
+        }
+        String now;
+        try {
+            now = authService.userStamp(subject.getId());
+        } catch (RuntimeException e) {
+            LOG.warn("The signed-in user could not be checked: {}", e.getMessage());
+            now = null;
+        }
+        if (now == null || !now.equals(subject.getStamp())) {
+            expireSession();
+        }
+    }
+
+    /**
+     * The user is no longer what they signed in as: forgotten — with the cart and the persistent token — and the login
+     * shown, saying their account changed. What a client app does when the server refuses its session.
+     */
+    public void expireSession() {
+        this.app.clientSessionStore()
+                .remove(StorageKeys.CART);
+        this.app.clientPersistentStore()
+                .secure()
+                .remove(StorageKeys.AUTH_TOKEN);
+        this.app.setSubject(null);
+        new LoginKeys(this.app).flip();
+        this.scope.errorMessage.set(Messages.errorSigninSessionEnded());
+        // the same message again is still a new alert: the prop alone would not redraw
+        this.update();
+        LOG.info("Signed out: the user changed since signing in");
     }
 
     @Override

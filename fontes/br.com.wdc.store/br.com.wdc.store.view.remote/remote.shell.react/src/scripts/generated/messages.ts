@@ -50,6 +50,7 @@ export type MessageKey =
   | "error.home.receiptNotFound"
   | "error.home.receiptRequired"
   | "error.notANumber"
+  | "error.signin.sessionEnded"
   | "error.signin.tooMany"
   | "error.signin.tooManySeconds"
   | "error.signin.unrecognized"
@@ -154,6 +155,7 @@ const TEXTS: Record<Language, Record<MessageKey, string>> = {
     "error.home.receiptNotFound": "Receipt code not found.",
     "error.home.receiptRequired": "Receipt code is a required argument.",
     "error.notANumber": "The given value is not a number!",
+    "error.signin.sessionEnded": "Your account was changed. Sign in again to continue.",
     "error.signin.tooMany": "Too many failed sign-ins. Try again later.",
     "error.signin.tooManySeconds": "Too many failed sign-ins. Try again in {seconds} s.",
     "error.signin.unrecognized": "Username or password not recognized!",
@@ -251,6 +253,7 @@ const TEXTS: Record<Language, Record<MessageKey, string>> = {
     "error.home.receiptNotFound": "Código de recibo não encontrado.",
     "error.home.receiptRequired": "O código do recibo é obrigatório.",
     "error.notANumber": "O valor informado não é um número!",
+    "error.signin.sessionEnded": "Sua conta foi alterada. Entre de novo para continuar.",
     "error.signin.tooMany": "Muitas tentativas de entrada sem sucesso. Tente mais tarde.",
     "error.signin.tooManySeconds": "Muitas tentativas de entrada sem sucesso. Tente de novo em {seconds} s.",
     "error.signin.unrecognized": "Usuário ou senha não reconhecidos!",

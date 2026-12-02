@@ -105,6 +105,26 @@ public class ClusterMeshTest {
         assertEquals("nobody hears its own messages", List.of("from-b"), a.received);
     }
 
+    /** A user's sessions ended on one instance: the others hear it by the user's id, as remote views need it. */
+    @Test
+    public void theEndOfAUsersSessions_isToldToTheOthers_byTheUsersId() throws InterruptedException {
+        var a = node();
+        var b = node();
+        var ended = new CopyOnWriteArrayList<Long>();
+        new StoreCluster(b.mesh).sessionEvents()
+                .listenToUsers(ended::add, () -> {
+                    // the missed notices are the mesh's own test
+                });
+        a.mesh.start(List.of(a.address(), b.address()));
+        b.mesh.start(List.of(a.address(), b.address()));
+        waitFor("both connected", () -> a.mesh.readyLinks() == 1 && b.mesh.readyLinks() == 1);
+
+        new StoreCluster(a.mesh).sessionEvents()
+                .userSessionsEnded(42L);
+
+        waitFor("b heard it", () -> ended.contains(42L));
+    }
+
     @Test
     public void anInstanceWithAnotherKey_isRefused_bothWays() throws InterruptedException {
         var a = node();

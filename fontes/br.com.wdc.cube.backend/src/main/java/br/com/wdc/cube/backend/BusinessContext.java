@@ -25,6 +25,8 @@ import br.com.wdc.store.persistence.rest.RemoteTransactions;
 import br.com.wdc.store.presentation.presenter.open.login.LoginPresenter;
 import br.com.wdc.store.scripts.sgbd.DBCreate;
 import br.com.wdc.store.view.remote.host.RemoteHostBootstrap;
+import br.com.wdc.store.persistence.impl.security.AuthenticationServiceImpl;
+import br.com.wdc.framework.domain.security.AuthenticationService;
 import io.javalin.config.JavalinConfig;
 
 public class BusinessContext {
@@ -118,11 +120,26 @@ public class BusinessContext {
             if (jwtSecret != null && !jwtSecret.isBlank()) {
                 StoreRepositoryBootstrap.initializeSecurity(jwtSecret,
                         cluster != null ? cluster.sessionEvents() : SessionEvents.NONE, cleanUp);
+                followUsersFromRemoteViews(cleanUp);
             }
 
             LoginPresenter.simulateSlowLogin(config.getBoolean("simulation.slowLogin", false));
         } catch (Exception e) {
             throw new IllegalStateException("Failed to configure store backend context", e);
+        }
+    }
+
+    /**
+     * Makes the remote views follow their user: when a user's sessions are ended — here or on another instance — the
+     * remote views signed in as that user are signed out, if the user changed; when notices may have been missed, every
+     * remote view checks its user. A remote view holds no session of the API that could be refused instead.
+     */
+    private static void followUsersFromRemoteViews(Defer cleanUp) {
+        if (AuthenticationService.BEAN.get() instanceof AuthenticationServiceImpl auth) {
+            var ended = auth.onUserSessionsEnded(RemoteHostBootstrap::signOutUser);
+            var missed = auth.onNoticesMissed(RemoteHostBootstrap::signOutChangedUsers);
+            cleanUp.push(ended::close);
+            cleanUp.push(missed::close);
         }
     }
 

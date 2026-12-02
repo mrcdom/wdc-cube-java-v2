@@ -121,6 +121,32 @@ public class StoreApplicationImpl extends StoreApplication implements RemoteAppl
 		}
 	}
 
+	// :: The user changed
+
+	/**
+	 * The sessions of {@code userId} were ended: if that is the user here, and they are no longer what they signed in
+	 * as, the user is forgotten and the page goes to the login, saying their account changed. As an action of this
+	 * application, after the one in progress — a sign-in that started before the change is checked once it ends. The
+	 * notice names a user, not a moment, and may arrive late: a page signed in after the change stays signed in.
+	 */
+	public void signOutUser(long userId) {
+		this.support.runAsAction(() -> {
+			var subject = this.getSubject();
+			if (subject != null && subject.getId() != null && subject.getId() == userId) {
+				this.getRootPresenter().signOutIfChanged();
+			}
+		});
+	}
+
+	/** Notices may have been missed: the user here is checked against what they signed in as. */
+	public void signOutUserIfChanged() {
+		this.support.runAsAction(() -> {
+			if (this.getSubject() != null) {
+				this.getRootPresenter().signOutIfChanged();
+			}
+		});
+	}
+
 	// :: RemoteApplication interface
 
 	@Override
