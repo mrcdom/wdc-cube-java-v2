@@ -37,6 +37,7 @@ import br.com.wdc.store.domain.purchase.Purchase;
 import br.com.wdc.store.domain.purchase.PurchaseCriteria;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
 import br.com.wdc.store.domain.user.User;
+import br.com.wdc.store.persistence.client.HttpFailure;
 import br.com.wdc.store.persistence.client.HttpProductRepository;
 import br.com.wdc.store.persistence.client.NoResponseException;
 import br.com.wdc.store.persistence.client.OkHttpTransport;
@@ -413,14 +414,102 @@ public class RemoteTransactionRestTest {
         assertNull("rolled back", env.productRepo().fetchById(p.id(), null));
     }
 
-    /** A transport that loses the commit: its response ({@code delivered}), or the request itself. */
+    /** A gateway answers the commit in the server's place (502) after the server committed: the block succeeds. */
+    @Test
+    public void aGatewaysAnswerToTheCommit_isRecognisedAsCommitted() {
+        var p = product("rtx-gateway-commit");
+        var service = new RestTransactionService(new LosingTransport(env.transport(), (path, body, server) -> {
+            var answer = server.postJson(path, body);
+            if (path.equals("/api/tx/commit")) {
+                throw HttpFailure.of(502, "Bad Gateway");
+            }
+            return answer;
+        }));
+
+        service.required(t -> env.productRepo()
+                .insert(p));
+
+        assertNotNull("committed", env.productRepo()
+                .fetchById(p.id(), null));
+    }
+
+    /**
+     * The commit is answered with a conflict while the server is finishing it: the client's rollback is refused as being
+     * finished, and the client asks again until the outcome shows — committed, a success.
+     */
+    @Test
+    public void aCommitBeingFinished_isAskedAboutUntilItsOutcomeShows() {
+        var p = product("rtx-being-finished");
+        var finishing = new java.util.concurrent.atomic.AtomicBoolean();
+        var service = new RestTransactionService(new LosingTransport(env.transport(), (path, body, server) -> {
+            if (path.equals("/api/tx/commit")) {
+                finishing.set(true);
+                throw new TransactionConflictException("Remote transaction being finished; try again");
+            }
+            if (path.equals("/api/tx/rollback") && finishing.getAndSet(false)) {
+                server.postJson("/api/tx/commit", body); // the commit under way completes on the server meanwhile
+                throw new TransactionConflictException("Remote transaction being finished; try again");
+            }
+            return server.postJson(path, body);
+        }));
+
+        service.required(t -> env.productRepo()
+                .insert(p));
+
+        assertNotNull("committed", env.productRepo()
+                .fetchById(p.id(), null));
+    }
+
+    /**
+     * A gateway answers the begin in the server's place (504) after the server opened the transaction: the client rolls
+     * it back by its id, and the block fails — nothing is left open, holding a connection and the user's turn.
+     */
+    @Test
+    public void aGatewaysAnswerToTheBegin_rollsTheTransactionBack() {
+        var service = new RestTransactionService(new LosingTransport(env.transport(), (path, body, server) -> {
+            var answer = server.postJson(path, body);
+            if (path.equals("/api/tx/begin")) {
+                throw HttpFailure.of(504, "Gateway Timeout");
+            }
+            return answer;
+        }));
+
+        assertThrows(NoResponseException.class, () -> service.required(t -> fail("the block does not run")));
+        assertEquals(0, RemoteTransactions.COORDINATOR.get()
+                .stats()
+                .openNow());
+    }
+
+    /**
+     * A transport whose JSON posts go through {@code post}, which may forward them to the server, answer in its place,
+     * or both: by default it loses the commit — its response ({@code delivered}), or the request itself.
+     */
     private static final class LosingTransport implements HttpTransport {
+
+        /** One JSON post: {@code server} is the real transport. */
+        @FunctionalInterface
+        interface Post {
+            String apply(String path, String body, HttpTransport server);
+        }
+
         private final HttpTransport delegate;
-        private final boolean delivered;
+        private final Post post;
 
         LosingTransport(HttpTransport delegate, boolean delivered) {
+            this(delegate, (path, body, server) -> {
+                if (path.equals("/api/tx/commit")) {
+                    if (delivered) {
+                        server.postJson(path, body);
+                    }
+                    throw new NoResponseException("POST " + path, new java.io.IOException("connection reset"));
+                }
+                return server.postJson(path, body);
+            });
+        }
+
+        LosingTransport(HttpTransport delegate, Post post) {
             this.delegate = delegate;
-            this.delivered = delivered;
+            this.post = post;
         }
 
         @Override
@@ -430,13 +519,7 @@ public class RemoteTransactionRestTest {
 
         @Override
         public String postJson(String path, String body) {
-            if (path.equals("/api/tx/commit")) {
-                if (delivered) {
-                    delegate.postJson(path, body);
-                }
-                throw new NoResponseException("POST " + path, new java.io.IOException("connection reset"));
-            }
-            return delegate.postJson(path, body);
+            return post.apply(path, body, delegate);
         }
 
         @Override

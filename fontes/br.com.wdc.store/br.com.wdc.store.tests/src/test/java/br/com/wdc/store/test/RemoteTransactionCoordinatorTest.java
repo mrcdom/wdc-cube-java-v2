@@ -179,6 +179,178 @@ public class RemoteTransactionCoordinatorTest {
                 .retainedOutcomes());
     }
 
+    /** A coordinator with this bound on the rollbacks of ids never begun, and this idle timeout. */
+    private static RemoteTransactionCoordinatorImpl coordinator(int maxNeverBegun, long idleMs,
+            java.util.function.Supplier<javax.sql.DataSource> source) {
+        return new RemoteTransactionCoordinatorImpl(source, new RemoteTransactionOptions(idleMs,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_LIFETIME_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_OUTCOME_RETENTION_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN_PER_OWNER,
+                RemoteTransactionCoordinatorImpl.DEFAULT_REAP_INTERVAL_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_OPEN_PER_PRINCIPAL,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_QUEUED_PER_PRINCIPAL,
+                RemoteTransactionCoordinatorImpl.DEFAULT_QUEUE_WAIT_MS,
+                RemoteTransactionCoordinatorImpl.DEFAULT_MAX_NESTED_PER_TRANSACTION, maxNeverBegun));
+    }
+
+    /**
+     * The bound counts the rollbacks of ids never begun only: the outcomes of transactions that ran — however many
+     * finished lately — do not keep a client that lost a begin's answer from having its id recorded.
+     */
+    @Test
+    public void theBoundCountsOnlyTheIdsNeverBegun() {
+        var bounded = coordinator(3, RemoteTransactionCoordinatorImpl.DEFAULT_IDLE_TIMEOUT_MS, () -> dataSource);
+        for (int i = 0; i < 5; i++) {
+            var txId = bounded.begin(UUID.randomUUID()
+                    .toString(), "o");
+            bounded.commit(txId, "o");
+        }
+
+        var lost = UUID.randomUUID()
+                .toString();
+        bounded.rollback(lost, "o");
+        assertEquals("recorded", "rolledback", bounded.status(lost, "o"));
+        assertThrows("a begin arriving late is refused", TransactionConflictException.class, () -> bounded.begin(lost,
+                "o"));
+    }
+
+    /** A transaction beside another (requiresNew) has none beside it: a user cannot chain them to hold the pool. */
+    @Test
+    public void aTransactionBesideAnother_hasNoneBesideIt() {
+        var outer = coordinator.begin(UUID.randomUUID()
+                .toString(), "o", "user:1", null);
+        var beside = coordinator.begin(UUID.randomUUID()
+                .toString(), "o", "user:1", outer);
+
+        assertThrows(TransactionConflictException.class, () -> coordinator.begin(UUID.randomUUID()
+                .toString(), "o", "user:1", beside));
+
+        coordinator.rollback(beside, "o");
+        coordinator.rollback(outer, "o");
+        assertEquals(0, coordinator.stats()
+                .openNow());
+    }
+
+    /**
+     * The outer transaction waits for the one beside it, however long that runs: it is not idle then, nor right after —
+     * its idle time starts when the one beside it ends.
+     */
+    @Test
+    public void theOuterTransaction_isNotIdleRightAfterTheOneBesideItEnds() throws Exception {
+        var shortIdle = coordinator(10, 300, () -> dataSource);
+        var outer = shortIdle.begin(UUID.randomUUID()
+                .toString(), "o", "user:1", null);
+        var beside = shortIdle.begin(UUID.randomUUID()
+                .toString(), "o", "user:1", outer);
+        Thread.sleep(500); // the one beside it works past the idle timeout
+
+        shortIdle.commit(beside, "o");
+        shortIdle.reapExpired();
+
+        assertEquals("open", shortIdle.status(outer, "o"));
+        shortIdle.rollback(outer, "o");
+    }
+
+    /**
+     * A commit that fails may or may not have been applied: its outcome is recorded as undetermined — the status says
+     * unknown, a retry is refused, and the id is never begun again.
+     */
+    @Test
+    public void aCommitThatFails_leavesItsOutcomeUndetermined() {
+        var failing = coordinator(10, RemoteTransactionCoordinatorImpl.DEFAULT_IDLE_TIMEOUT_MS,
+                () -> FailingConnections.of(dataSource, true, false));
+        var txId = failing.begin(UUID.randomUUID()
+                .toString(), "o");
+
+        assertThrows(TransactionSystemException.class, () -> failing.commit(txId, "o"));
+
+        assertEquals("unknown", failing.status(txId, "o"));
+        assertThrows(TransactionConflictException.class, () -> failing.commit(txId, "o"));
+        assertThrows(TransactionConflictException.class, () -> failing.begin(txId, "o"));
+    }
+
+    /**
+     * Neither the commit nor the rollback went through: the transaction is still pending on the connection. It is
+     * aborted, not given back with its auto-commit restored — which would commit it.
+     */
+    @Test
+    public void aConnectionNeitherCommittedNorRolledBack_isAborted() throws Exception {
+        var connections = FailingConnections.of(dataSource, true, true);
+        var scope = TransactionScope.beginNew(connections);
+        insert(42);
+
+        assertThrows(Exception.class, scope::close);
+
+        assertEquals("aborted", 1, FailingConnections.aborted.get());
+        assertEquals("its auto-commit never restored", 0, FailingConnections.autoCommitRestored.get());
+        assertEquals("nothing applied", 0, count());
+    }
+
+    /** A task after the commit that throws — an {@code Error} included — does not keep the following ones from running. */
+    @Test
+    public void anAfterCommitTaskThatThrowsAnError_doesNotStopTheOthers() {
+        var ran = new java.util.ArrayList<String>();
+
+        br.com.wdc.framework.domain.transaction.AfterCommitTasks.runAll(java.util.List.of(() -> {
+            throw new AssertionError("failed");
+        }, () -> ran.add("second")));
+
+        assertEquals(java.util.List.of("second"), ran);
+    }
+
+    /** Connections whose commit (and rollback) fail; they tell whether they were aborted, or got auto-commit back. */
+    private static final class FailingConnections {
+        static final java.util.concurrent.atomic.AtomicInteger aborted = new java.util.concurrent.atomic.AtomicInteger();
+        static final java.util.concurrent.atomic.AtomicInteger autoCommitRestored =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        static javax.sql.DataSource of(javax.sql.DataSource real, boolean commitFails, boolean rollbackFails) {
+            aborted.set(0);
+            autoCommitRestored.set(0);
+            return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(
+                    RemoteTransactionCoordinatorTest.class.getClassLoader(), new Class<?>[] { javax.sql.DataSource.class },
+                    (proxy, method, args) -> {
+                        var result = method.invoke(real, args);
+                        if (!method.getName()
+                                .equals("getConnection")) {
+                            return result;
+                        }
+                        var connection = (java.sql.Connection) result;
+                        return java.lang.reflect.Proxy.newProxyInstance(
+                                RemoteTransactionCoordinatorTest.class.getClassLoader(),
+                                new Class<?>[] { java.sql.Connection.class }, (c, m, a) -> {
+                                    switch (m.getName()) {
+                                    case "commit" -> {
+                                        if (commitFails) {
+                                            throw new java.sql.SQLException("commit failed");
+                                        }
+                                    }
+                                    case "rollback" -> {
+                                        if (rollbackFails && a == null) {
+                                            throw new java.sql.SQLException("rollback failed");
+                                        }
+                                    }
+                                    case "setAutoCommit" -> {
+                                        if (Boolean.TRUE.equals(a[0])) {
+                                            autoCommitRestored.incrementAndGet();
+                                        }
+                                    }
+                                    case "abort" -> aborted.incrementAndGet();
+                                    default -> {
+                                        // as the real one
+                                    }
+                                    }
+                                    try {
+                                        return m.invoke(connection, a);
+                                    } catch (java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+                    });
+        }
+    }
+
     @Test
     public void suspend_alwaysLetsGoOfTheThread() {
         var txId = coordinator.begin(UUID.randomUUID().toString(), "o");

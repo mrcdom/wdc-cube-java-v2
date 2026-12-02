@@ -164,6 +164,24 @@ public class RemoteTransactionLimitsRestTest {
                 .openNow());
     }
 
+    /**
+     * A requiresNew inside a notSupported block — itself inside the tab's transaction — still runs beside that one: it
+     * does not wait for the turn its own outer transaction holds.
+     */
+    @Test
+    public void aRequiresNew_insideANotSupportedBlock_runsWithoutWaiting() {
+        var jdoe = RestSession.signIn(env, "jdoe");
+        var tx = new RestTransactionService(jdoe.transport());
+        var started = System.currentTimeMillis();
+
+        tx.required(outer -> tx.notSupported(none -> tx.requiresNew(inner -> assertTrue(jdoe.purchases()
+                .insert(purchaseOf(DBReset.JOHN_DOE_ID))))));
+
+        assertTrue("no wait for a turn", System.currentTimeMillis() - started < QUEUE_WAIT_MS);
+        assertEquals(1, jdoe.purchases()
+                .count(new PurchaseCriteria()));
+    }
+
     /** One requiresNew at a time beside a transaction: a second one while the first is open is refused (409). */
     @Test
     public void aSecondRequiresNew_atTheSameTime_isRefused() {

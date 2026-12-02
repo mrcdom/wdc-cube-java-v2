@@ -30,6 +30,8 @@ public final class HttpFailure {
             case 409 -> new TransactionConflictException(message);
             case 410 -> new UnknownTransactionException(message);
             case 429 -> new TooManyRequestsException(message, retryAfterOf(body));
+            // a gateway's answer in place of the server's: whatever the server did, its answer did not arrive
+            case 502, 504 -> new NoResponseException("HTTP " + status + " from a gateway: the server's answer was lost");
             default -> new BusinessException("HTTP " + status + (body != null && !body.isBlank() ? ": " + body : ""));
         };
     }

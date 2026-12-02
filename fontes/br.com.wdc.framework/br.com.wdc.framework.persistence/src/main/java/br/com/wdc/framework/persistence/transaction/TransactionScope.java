@@ -305,7 +305,14 @@ public final class TransactionScope implements AutoCloseable {
         }
     }
 
+    /**
+     * Commits or rolls back, then gives the connection back. When neither the commit nor the rollback went through, the
+     * transaction is still pending on the connection: restoring its auto-commit would commit it (JDBC), and a pool that
+     * restores it when the connection comes back would too. The connection is aborted instead — the database rolls the
+     * transaction back with the session.
+     */
     private void commitOrRollbackJdbc() throws SQLException {
+        var settled = false;
         try {
             if (rollbackOnly || failed) {
                 connection.rollback();
@@ -313,21 +320,40 @@ public final class TransactionScope implements AutoCloseable {
                 connection.commit();
                 committed = true;
             }
+            settled = true;
         } catch (SQLException ex) {
             try {
                 connection.rollback();
+                settled = true;
             } catch (SQLException suppressed) {
                 ex.addSuppressed(suppressed);
             }
             throw ex;
         } finally {
-            try {
-                connection.setAutoCommit(jdbcOldAutoCommit);
-            } catch (SQLException _ignore) {
-                // best effort
+            if (settled) {
+                try {
+                    connection.setAutoCommit(jdbcOldAutoCommit);
+                } catch (SQLException _ignore) {
+                    // best effort
+                }
+                silentClose(connection);
+            } else {
+                abort(connection);
             }
-            silentClose(connection);
         }
+    }
+
+    /**
+     * Ends the connection's session without finishing its transaction, which the database then rolls back; then closes
+     * it — a no-op once aborted, and the end of the session for a driver whose abort does nothing (H2's).
+     */
+    private static void abort(Connection connection) {
+        try {
+            connection.abort(Runnable::run);
+        } catch (Exception _ignore) {
+            // closed below
+        }
+        silentClose(connection);
     }
 
     private static void silentClose(Connection connection) {
