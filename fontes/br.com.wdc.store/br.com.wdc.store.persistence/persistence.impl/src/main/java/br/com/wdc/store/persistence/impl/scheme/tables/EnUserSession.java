@@ -48,7 +48,7 @@ public class EnUserSession extends TableImpl<Record> {
 
     public final TableField<Record, Long> USERID = createField(DSL.name("USERID"), SQLDataType.BIGINT.nullable(false), this, "");
 
-    public final TableField<Record, String> USERNAME = createField(DSL.name("USERNAME"), SQLDataType.VARCHAR(100).nullable(false), this, "");
+    public final TableField<Record, String> USERNAME = createField(DSL.name("USERNAME"), SQLDataType.VARCHAR(255).nullable(false), this, "");
 
     public final TableField<Record, String> ROLES = createField(DSL.name("ROLES"), SQLDataType.VARCHAR(255), this, "");
 

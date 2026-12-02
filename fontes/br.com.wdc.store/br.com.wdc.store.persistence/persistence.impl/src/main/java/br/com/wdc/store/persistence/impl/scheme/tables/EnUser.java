@@ -7,7 +7,9 @@ package br.com.wdc.store.persistence.impl.scheme.tables;
 
 import br.com.wdc.store.persistence.impl.scheme.Public;
 
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -45,6 +47,8 @@ public class EnUser extends TableImpl<Record> {
 
     public final TableField<Record, String> USERNAME = createField(DSL.name("USERNAME"), SQLDataType.VARCHAR(255).nullable(false), this, "");
 
+    public final TableField<Record, String> USERNAME_KEY = createField(DSL.name("USERNAME_KEY"), SQLDataType.VARCHAR(255).nullable(false), this, "");
+
     public final TableField<Record, String> PASSWORD = createField(DSL.name("PASSWORD"), SQLDataType.VARCHAR(255).nullable(false), this, "");
 
     public final TableField<Record, String> NAME = createField(DSL.name("NAME"), SQLDataType.VARCHAR(255).nullable(false), this, "");
@@ -79,6 +83,13 @@ public class EnUser extends TableImpl<Record> {
     @Override
     public UniqueKey<Record> getPrimaryKey() {
         return Internal.createUniqueKey(EnUser.EN_USER, DSL.name("PK_USER"), new TableField[] { EnUser.EN_USER.ID }, true);
+    }
+
+    @Override
+    public List<UniqueKey<Record>> getUniqueKeys() {
+        return Arrays.asList(
+            Internal.createUniqueKey(EnUser.EN_USER, DSL.name("UK_USER_LOGIN"), new TableField[] { EnUser.EN_USER.USERNAME_KEY }, true)
+        );
     }
 
     @Override

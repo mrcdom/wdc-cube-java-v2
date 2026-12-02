@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
-import java.util.Locale;
 
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -19,6 +18,7 @@ import org.jooq.impl.DSL;
 import br.com.wdc.framework.domain.exception.ConstraintViolationException;
 import br.com.wdc.framework.domain.exception.TooManyRequestsException;
 import br.com.wdc.store.persistence.impl.StoreDSLContext;
+import br.com.wdc.store.persistence.impl.repository.UserRepositoryImpl;
 
 /**
  * Slows down password guessing on one account, whatever the way in (the REST API or a view whose presenters run on the
@@ -144,9 +144,9 @@ public final class LoginThrottle {
 		return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
 	}
 
-	/** How a user name is kept: trimmed, in lower case, a longer one than the column by its SHA-256. */
+	/** How a user name is kept: as the login is unique ({@link UserRepositoryImpl#loginKey}), a longer one than the column by its SHA-256. */
 	static String key(String userName) {
-		var key = userName.trim().toLowerCase(Locale.ROOT);
+		var key = UserRepositoryImpl.loginKey(userName);
 		if (key.length() <= MAX_KEY) {
 			return key;
 		}

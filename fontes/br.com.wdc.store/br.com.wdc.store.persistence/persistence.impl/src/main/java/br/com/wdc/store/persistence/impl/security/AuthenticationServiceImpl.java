@@ -1,5 +1,7 @@
 package br.com.wdc.store.persistence.impl.security;
 
+import static br.com.wdc.store.persistence.impl.scheme.tables.EnUser.EN_USER;
+
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -21,6 +23,8 @@ import br.com.wdc.store.domain.security.Role;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
 import br.com.wdc.store.domain.user.UserRepository;
+import br.com.wdc.store.persistence.impl.StoreDSLContext;
+import br.com.wdc.store.persistence.impl.repository.UserRepositoryImpl;
 
 /**
  * Signs users in with SCRAM-SHA-256 ({@link Scram}) against the verifier each user has in the database, and keeps the
@@ -246,20 +250,22 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 				.withRoles(pv.str));
 	}
 
-	/** The user's id, login, verifier and roles; {@code null} when there is no such user. */
+	/**
+	 * The user whose login this is, whatever its case and surrounding spaces ({@link UserRepositoryImpl#loginKey}, unique):
+	 * its id, login, verifier and roles; {@code null} when there is no such user.
+	 */
 	private User findUser(String userName) {
-		var pv = ProjectionValues.INSTANCE;
-		var prj = new User()
-				.withId(pv.i64)
-				.withUserName(pv.str)
-				.withPassword(pv.str)
-				.withRoles(pv.str);
-
-		var users = rawUserRepo.fetch(new UserCriteria()
-				.withUserName(userName)
-				.withProjection(prj), 0, 1);
-
-		return users.isEmpty() ? null : users.get(0);
+		var row = StoreDSLContext.BEAN.get()
+				.select(EN_USER.ID, EN_USER.USERNAME, EN_USER.PASSWORD, EN_USER.ROLES)
+				.from(EN_USER)
+				.where(EN_USER.USERNAME_KEY.eq(UserRepositoryImpl.loginKey(userName)))
+				.fetchOne();
+		return row == null ? null
+				: new User()
+						.withId(row.value1())
+						.withUserName(row.value2())
+						.withPassword(row.value3())
+						.withRoles(row.value4());
 	}
 
 	/** Whether the user read again is the one a session was made from: the same login, roles and verifier. */
@@ -275,14 +281,13 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 	}
 
 	/**
-	 * A made-up salt for a user that does not exist: the same for the same name, unrelated to any real one. The name is
-	 * taken as the user is looked up ({@link #findUser}): a spelling that finds no user gets its own made-up salt, as it
-	 * would for a user that exists under another spelling.
+	 * A made-up salt for a user that does not exist: the same for the same login, unrelated to any real one. The login
+	 * is taken as the user is looked up ({@link #findUser}), so its spellings are answered alike either way.
 	 */
 	private byte[] decoySalt(String userName) {
-		// the name as the lookup takes it: two spellings answered alike for a user that does not exist are answered alike
-		// for one that does
-		var mac = hmac(decoySaltKey, userName.getBytes(StandardCharsets.UTF_8));
+		// the login as the lookup takes it: two spellings of one login get the same salt, whether the user exists or not
+		var mac = hmac(decoySaltKey, UserRepositoryImpl.loginKey(userName)
+				.getBytes(StandardCharsets.UTF_8));
 		var salt = new byte[ScramVerifier.SALT_SIZE];
 		System.arraycopy(mac, 0, salt, 0, salt.length);
 		return salt;

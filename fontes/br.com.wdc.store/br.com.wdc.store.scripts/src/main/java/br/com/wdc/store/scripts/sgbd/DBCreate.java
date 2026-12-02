@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import br.com.wdc.framework.domain.security.PasswordVerifiers;
 import br.com.wdc.framework.domain.security.ScramVerifier;
 import br.com.wdc.framework.jooq.JsonDialect;
+import br.com.wdc.store.persistence.impl.repository.UserRepositoryImpl;
 import br.com.wdc.store.scripts.codegen.GenerateJooqSchema;
 
 /**
@@ -107,6 +108,8 @@ public class DBCreate {
 		}
 
 		upgradePasswordsToVerifiers();
+		upgradeLoginKeys();
+		widenSessionLogin();
 		// a user written without roles is a customer — also in a database created before the default
 		dsl.execute("ALTER TABLE EN_USER ALTER COLUMN ROLES SET DEFAULT 'CUSTOMER'");
 
@@ -131,10 +134,12 @@ public class DBCreate {
 				CREATE TABLE EN_USER (
 				    ID BIGINT NOT NULL,
 				    USERNAME VARCHAR(255) NOT NULL,
+				    USERNAME_KEY VARCHAR(255) NOT NULL,
 				    PASSWORD VARCHAR(255) NOT NULL,
 				    NAME VARCHAR(255) NOT NULL,
 				    ROLES VARCHAR(255) DEFAULT 'CUSTOMER',
-				    CONSTRAINT PK_USER PRIMARY KEY (ID)
+				    CONSTRAINT PK_USER PRIMARY KEY (ID),
+				    CONSTRAINT UK_USER_LOGIN UNIQUE (USERNAME_KEY)
 				)""");
 		dsl.execute("CREATE SEQUENCE SQ_USER START WITH 1 INCREMENT BY 1");
 		// Support the NAME_A_TO_Z and LOGIN_A_TO_Z orderings of UserCriteria.
@@ -163,7 +168,7 @@ public class DBCreate {
 				CREATE TABLE EN_USER_SESSION (
 				    SESSION_ID VARCHAR(36) NOT NULL,
 				    USERID BIGINT NOT NULL,
-				    USERNAME VARCHAR(100) NOT NULL,
+				    USERNAME VARCHAR(255) NOT NULL,
 				    ROLES VARCHAR(255),
 				    REFRESH_TOKEN VARCHAR(36) NOT NULL,
 				    EXPIRES_AT TIMESTAMP NOT NULL,
@@ -220,6 +225,67 @@ public class DBCreate {
 			dsl.execute("UPDATE EN_USER SET PASSWORD = ? WHERE ID = ?", PasswordVerifiers.fromDigest(stored.trim()),
 					row.get(0, Long.class));
 		}
+	}
+
+	/**
+	 * A login is unique whatever its case and surrounding spaces: {@code USERNAME_KEY} holds it trimmed and in lower
+	 * case ({@link UserRepositoryImpl#loginKey}), worked out here rather than by the database — whose {@code LOWER} and
+	 * {@code TRIM} differ between H2 and PostgreSQL — under a unique constraint. A database from before gets the column
+	 * filled from its logins; if two of them are the same login, nothing is changed and the start stops, naming them:
+	 * which one keeps the login is for whoever runs the database to decide.
+	 */
+	private void upgradeLoginKeys() {
+		if (column("EN_USER", "USERNAME_KEY") != null) {
+			return;
+		}
+		var keys = new java.util.LinkedHashMap<Long, String>();
+		var byKey = new java.util.HashMap<String, java.util.List<String>>();
+		for (var row : dsl.fetch("SELECT ID, USERNAME FROM EN_USER")) {
+			var userName = row.get(1, String.class);
+			var key = UserRepositoryImpl.loginKey(userName);
+			keys.put(row.get(0, Long.class), key);
+			byKey.computeIfAbsent(key, k -> new java.util.ArrayList<>())
+					.add(userName);
+		}
+		var clashes = byKey.values()
+				.stream()
+				.filter(logins -> logins.size() > 1)
+				.toList();
+		if (!clashes.isEmpty()) {
+			throw new IllegalStateException("EN_USER has logins that are the same login whatever the case: " + clashes
+					+ ". Rename all but one of each, then start again; nothing was changed.");
+		}
+		dsl.execute("ALTER TABLE EN_USER ADD COLUMN USERNAME_KEY VARCHAR(255)");
+		keys.forEach((id, key) -> dsl.execute("UPDATE EN_USER SET USERNAME_KEY = ? WHERE ID = ?", key, id));
+		dsl.execute("ALTER TABLE EN_USER ALTER COLUMN USERNAME_KEY SET NOT NULL");
+		dsl.execute("ALTER TABLE EN_USER ADD CONSTRAINT UK_USER_LOGIN UNIQUE (USERNAME_KEY)");
+		LOG.info("EN_USER: logins made unique whatever the case ({} users)", keys.size());
+	}
+
+	/** A session's login is as wide as the user's: a database from before held 100 characters. */
+	private void widenSessionLogin() {
+		var userName = column("EN_USER_SESSION", "USERNAME");
+		if (userName != null && userName.getDataType()
+				.hasLength() && userName.getDataType()
+						.length() < 255) {
+			dsl.execute("ALTER TABLE EN_USER_SESSION ALTER COLUMN USERNAME SET DATA TYPE VARCHAR(255)");
+		}
+	}
+
+	/** The column of the table as the database has it now; {@code null} when there is no such column. */
+	private Field<?> column(String tableName, String columnName) {
+		var table = dsl.meta()
+				.getTables()
+				.stream()
+				.filter(t -> tableName.equalsIgnoreCase(t.getName()))
+				.findFirst()
+				.orElseThrow();
+		for (var field : table.fields()) {
+			if (columnName.equalsIgnoreCase(field.getName())) {
+				return field;
+			}
+		}
+		return null;
 	}
 
 	/** Whether {@code EN_USER.PASSWORD} is still the old fixed-width column, or narrower than a verifier needs. */
