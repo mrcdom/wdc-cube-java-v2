@@ -27,8 +27,9 @@ import br.com.wdc.store.test.util.TestEnvironment;
 
 /**
  * The row cap holds inside a row too: a collection with no limit that holds more rows than the cap is refused, not cut
- * short; a limit above the cap is refused; and a collection is not asked from inside one of its own elements — an
- * item's purchase with its items again, the square of the collection.
+ * short, and a limit above the cap is refused. What a collection holds is not judged by the entity it is of: the same
+ * entity may be reached again with other objects (an operator, and the operator who changed it), so a collection reached
+ * through a 1:1 relation is read like any other, within the cap.
  */
 public class CollectionCapTest {
 
@@ -93,25 +94,27 @@ public class CollectionCapTest {
                 .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ID, withItems(items().withLimit(RowCap.MAX_ROWS + 1))));
     }
 
+    /** Reached through a 1:1 relation — an item's purchase, and its items — a collection is read within the cap. */
     @Test
-    public void aCollectionAskedFromInsideOneOfItsElements_isRefused() {
+    public void aCollectionReachedThroughARelation_isReadWithinTheCap() {
         var projection = new PurchaseItem()
                 .withId(PV.i64)
                 .withPurchase(new Purchase()
                         .withId(PV.i64)
                         .withItems(items()));
 
-        var refused = assertThrows(InvalidRequestException.class, () -> PurchaseItemRepository.BEAN.get()
-                .fetch(new PurchaseItemCriteria()
-                        .withProjection(projection)));
-        assertTrue(refused.getMessage(), refused.getMessage()
-                .contains("own elements"));
+        var item = PurchaseItemRepository.BEAN.get()
+                .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ITEM0_ID, projection);
+        assertEquals(2, item.purchase()
+                .items()
+                .size());
+
+        addItems(DBReset.ADMIN_SECOND_PURCHASE_ID, RowCap.MAX_ROWS);
+        assertThrows("past the cap there too", InvalidRequestException.class, () -> PurchaseItemRepository.BEAN.get()
+                .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ITEM0_ID, projection));
     }
 
-    /**
-     * The rule is about a 1:1 relation leading back: a collection inside a collection — a purchase's items, each with
-     * its product — and a collection of the root's own elements reached directly are read as usual.
-     */
+    /** A collection inside a collection — a purchase's items, each with its product — is read as usual. */
     @Test
     public void aCollectionReachedDirectly_isRead() {
         var purchase = PurchaseRepository.BEAN.get()

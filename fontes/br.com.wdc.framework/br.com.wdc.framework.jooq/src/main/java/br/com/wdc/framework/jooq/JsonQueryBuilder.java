@@ -233,11 +233,6 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         if (childPrjBean == null) {
             return null;
         }
-        if (ctx.repeatsAnElementOf(childQuery)) {
-            // an item's purchase with its items again: every element would repeat the whole collection
-            throw new InvalidRequestException("The collection '" + fn
-                    + "' is asked from inside one of its own elements: read it from the element's parent instead");
-        }
 
         var childQueryBuilder = new JsonChildQueryBuilder<T, U>(ctx, table);
         if (childPrjBeans instanceof HasCriteria hasCriteria) {
@@ -274,8 +269,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
         final var sliceOrder = order;
 
         return new JsonFieldEntry(fn,
-                DSL.field(ctx.within(childQuery, false,
-                        () -> childQuery.selectOrdered(ctx, childPrjBean, clause, sliceOrder, sliceLimit, sliceOffset))),
+                DSL.field(childQuery.selectOrdered(ctx, childPrjBean, clause, sliceOrder, sliceLimit, sliceOffset)),
                 JsonFieldType.RAW_JSON);
     }
 
@@ -797,8 +791,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
             };
 
             fields.add(new JsonFieldEntry(fn,
-                    DSL.field(ctx.within(childQuery, true, () -> childQuery.select(ctx, childPrjBean, clause, false))),
-                    JsonFieldType.RAW_JSON));
+                    DSL.field(childQuery.select(ctx, childPrjBean, clause, false)), JsonFieldType.RAW_JSON));
         });
 
         this.fieldSetterMap.put(fn, (bean, reader) -> {
@@ -878,12 +871,8 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
             public Field<String> projection(QueryContext ctx, T jooqTable, B prjBean) {
                 me.runLazyInit();
                 var entries = new ArrayList<JsonFieldEntry>();
-                // the root of the path when this projection starts it (a relation or a collection pushed its own)
-                ctx.withRoot(this, () -> {
-                    me.fieldPrjList.accept(entries, ctx,
-                            prjBean != null ? prjBean : this.newProjectionBean(), jooqTable);
-                    return null;
-                });
+                me.fieldPrjList.accept(entries, ctx,
+                        prjBean != null ? prjBean : this.newProjectionBean(), jooqTable);
                 var dialect = JsonDialect.of(ctx.dsl().dialect());
                 return dialect.jsonObject(entries);
             }
