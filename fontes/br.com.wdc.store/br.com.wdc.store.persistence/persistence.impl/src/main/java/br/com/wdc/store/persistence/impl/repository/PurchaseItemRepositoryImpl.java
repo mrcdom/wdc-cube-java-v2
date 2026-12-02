@@ -37,6 +37,7 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
             .setTableFactory(EN_PURCHASEITEM::as)
             .setDSLContextSupplier(PurchaseItemRepositoryImpl::dsl)
             .setOrdering(PurchaseItemRepositoryImpl::orderingOf)
+            .setProjectionCheck(PurchaseItemRepositoryImpl::checkProjection)
             .addI64("id", pi -> pi.id(), (pi, v) -> pi.withId(v), t -> t.ID)
             .addI32("amount", pi -> pi.amount(), (pi, v) -> pi.withAmount(v), t -> t.AMOUNT)
             .addF64("price", pi -> pi.price(), (pi, v) -> pi.withPrice(v), t -> t.PRICE)
@@ -77,6 +78,20 @@ public class PurchaseItemRepositoryImpl extends BaseRepositoryImpl  implements P
      * not be of this type — in that case, as with no order asked for, by key.
      * </p>
      */
+    /**
+     * What a query that starts from the items must not be asked for: an item's purchase does not bring its items. The
+     * purchase is the way back of the purchase's items, so each of the N items would carry all N — and from there the
+     * way round could be followed again, any number of times. (The repository of purchases says the same of the
+     * queries that start from it.)
+     */
+    private static void checkProjection(PurchaseItem projection) {
+        var purchase = projection.purchase();
+        if (purchase != null && purchase.items() != null && !purchase.items()
+                .isEmpty()) {
+            throw new InvalidRequestException("An item's purchase does not bring the purchase's items");
+        }
+    }
+
     public static List<SortField<?>> orderingOf(EnPurchaseitem t, Object criteriaObj) {
         if (!(criteriaObj instanceof PurchaseItemCriteria criteria) || criteria.orderBy() == null) {
             return List.of(t.ID.asc()); // none asked for: by key — a slice of rows in no order is no page

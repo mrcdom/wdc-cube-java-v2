@@ -27,9 +27,9 @@ import br.com.wdc.store.test.util.TestEnvironment;
 
 /**
  * The row cap holds inside a row too: a collection with no limit that holds more rows than the cap is refused, not cut
- * short, and a limit above the cap is refused. What a collection holds is not judged by the entity it is of: the same
- * entity may be reached again with other objects (an operator, and the operator who changed it), so a collection reached
- * through a 1:1 relation is read like any other, within the cap.
+ * short, and a limit above the cap is refused. Which nesting of the Store's data is a repetition is the repositories'
+ * to say: an item's purchase with its items, and a purchase's items with their purchase's items again, are refused by
+ * the repository the query starts from — each of N items would carry all N.
  */
 public class CollectionCapTest {
 
@@ -94,24 +94,47 @@ public class CollectionCapTest {
                 .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ID, withItems(items().withLimit(RowCap.MAX_ROWS + 1))));
     }
 
-    /** Reached through a 1:1 relation — an item's purchase, and its items — a collection is read within the cap. */
+    /** From the items: an item's purchase does not bring its items — the way back of the purchase's items. */
     @Test
-    public void aCollectionReachedThroughARelation_isReadWithinTheCap() {
+    public void anItemsPurchase_withItsItems_isRefusedByTheRepositoryOfItems() {
         var projection = new PurchaseItem()
                 .withId(PV.i64)
                 .withPurchase(new Purchase()
                         .withId(PV.i64)
                         .withItems(items()));
 
-        var item = PurchaseItemRepository.BEAN.get()
-                .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ITEM0_ID, projection);
-        assertEquals(2, item.purchase()
-                .items()
-                .size());
-
-        addItems(DBReset.ADMIN_SECOND_PURCHASE_ID, RowCap.MAX_ROWS);
-        assertThrows("past the cap there too", InvalidRequestException.class, () -> PurchaseItemRepository.BEAN.get()
+        var refused = assertThrows(InvalidRequestException.class, () -> PurchaseItemRepository.BEAN.get()
                 .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ITEM0_ID, projection));
+        assertTrue(refused.getMessage(), refused.getMessage()
+                .contains("does not bring"));
+    }
+
+    /** From the purchases: the items of a purchase do not bring its items again — the same turn, one level down. */
+    @Test
+    public void aPurchasesItems_withTheirPurchasesItems_isRefusedByTheRepositoryOfPurchases() {
+        var projection = withItems(PV.singletonList(new PurchaseItem()
+                .withId(PV.i64)
+                .withPurchase(new Purchase()
+                        .withId(PV.i64)
+                        .withItems(items())), new PurchaseItemCriteria()));
+
+        assertThrows(InvalidRequestException.class, () -> PurchaseRepository.BEAN.get()
+                .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ID, projection));
+    }
+
+    /** What the repositories do not refuse is read: an item's purchase, and that purchase's user. */
+    @Test
+    public void whatNoRepositoryRefuses_isRead() {
+        var item = PurchaseItemRepository.BEAN.get()
+                .fetchById(DBReset.ADMIN_SECOND_PURCHASE_ITEM0_ID, new PurchaseItem()
+                        .withId(PV.i64)
+                        .withPurchase(new Purchase()
+                                .withId(PV.i64)
+                                .withUser(new br.com.wdc.store.domain.user.User()
+                                        .withId(PV.i64))));
+        assertEquals(DBReset.ADMIN_ID, item.purchase()
+                .user()
+                .id());
     }
 
     /** A collection inside a collection — a purchase's items, each with its product — is read as usual. */

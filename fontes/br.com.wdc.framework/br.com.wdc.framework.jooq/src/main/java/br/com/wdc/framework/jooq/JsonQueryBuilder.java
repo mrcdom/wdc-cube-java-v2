@@ -127,6 +127,7 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
     private final Map<String, Function<B, Object>> fieldPresenceMap = new LinkedHashMap<>();
     /** Translation of this entity's criteria {@code OrderBy}; {@code null} when the entity did not register one. */
     private BiFunction<T, Object, List<SortField<?>>> ordering;
+    private Consumer<B> projectionCheck;
     private Consumer<JsonQueryBuilder<B, T>> lazyInit; // guarded by lazyLock during initialization
     private final ReentrantLock lazyLock = new ReentrantLock();
     private volatile boolean lazyDone = false;
@@ -175,6 +176,25 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
      */
     public JsonQueryBuilder<B, T> setOrdering(BiFunction<T, Object, List<SortField<?>>> ordering) {
         this.ordering = ordering;
+        return this;
+    }
+
+    /**
+     * What a query that starts from this mapping must not be asked for: before such a query is built, {@code check}
+     * receives the projection asked for and refuses what this model cannot deliver ({@code InvalidRequestException},
+     * 400). It only refuses — it does not trim the projection and answer the rest.
+     *
+     * <p>
+     * The builder judges no projection by the entities in it: the same entity met again is not the same rows (an
+     * operator, the operator who changed it, and the operators that one changed are different things). Which relation
+     * is the way back of which — an item's purchase, of the purchase's items — is the repository's knowledge, and so is
+     * what nesting of its data is a repetition. It runs where a query starts from this mapping ({@code select},
+     * {@code fetchOne}, {@code fetch}, {@code fetchToList} with a projection); reached as a relation of another
+     * mapping, the query follows that one's check.
+     * </p>
+     */
+    public JsonQueryBuilder<B, T> setProjectionCheck(Consumer<B> check) {
+        this.projectionCheck = check;
         return this;
     }
 
@@ -843,6 +863,9 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
             @Override
             public SelectQuery<Record1<String>> select(B prjBean,
                     BiConsumer<T, SelectJoinStep<Record1<String>>> whereClause) {
+                if (prjBean != null && me.projectionCheck != null) {
+                    me.projectionCheck.accept(prjBean);
+                }
                 var ctx = new QueryContext(me.requireDslContext());
                 return select(ctx, prjBean, whereClause, false);
             }
