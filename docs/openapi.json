@@ -3781,7 +3781,7 @@
         "description" : "Error response body"
       },
       "InsertResult" : {
-        "required" : [ "id", "success" ],
+        "required" : [ "success" ],
         "type" : "object",
         "properties" : {
           "success" : {
@@ -3791,6 +3791,10 @@
             "type" : "integer",
             "description" : "Generated entity ID",
             "format" : "int64"
+          },
+          "entity" : {
+            "type" : "object",
+            "description" : "The row as recorded — what the server decided included, such as an item's price — showing only what the requester may read"
           }
         },
         "description" : "Result of an insert operation"

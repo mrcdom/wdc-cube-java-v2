@@ -147,7 +147,10 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
             // dated when recorded, unless the caller states when it was made
             purchase.withBuyDate(OffsetDateTime.now(ZoneOffset.UTC));
         }
-        step.set(EN_PURCHASE.BUYDATE, JsonQueryBuilder.toUtcLdt(purchase.buyDate()));
+        var recorded = JsonQueryBuilder.toUtcLdt(purchase.buyDate());
+        step.set(EN_PURCHASE.BUYDATE, recorded);
+        // the bean keeps the date as recorded (UTC, to the microsecond), as a fetch reads it
+        purchase.withBuyDate(recorded.atOffset(ZoneOffset.UTC));
 
         var inserted = step.execute() > 0;
 

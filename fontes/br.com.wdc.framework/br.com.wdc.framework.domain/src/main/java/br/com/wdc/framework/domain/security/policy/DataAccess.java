@@ -103,6 +103,18 @@ public class DataAccess<E, C extends Criteria> {
         return shape::apply;
     }
 
+    /**
+     * A row just created, as the requester may read it: what it holds — what the server decided too, as the items'
+     * prices — trimmed by the grants that reach it, as a read of those fields would show it. What the requester may
+     * not read is left out, not refused: it did not ask to read it.
+     */
+    public E shapeCreated(E row) {
+        if (row == null) {
+            return null;
+        }
+        return shape(row, null, true).apply(row);
+    }
+
     /** Restricts a count to the rows a read with the same criteria would return. */
     public void restrictCount(C criteria) {
         restrictRows(criteria, eligibleToFilter(criteria, readers()));
@@ -540,6 +552,12 @@ public class DataAccess<E, C extends Criteria> {
                 clearUnread(policy, row, new IdentityHashMap<>());
                 return row;
             };
+        }
+
+        @Override
+        public E shapeCreated(E row) {
+            clearUnread(policy, row, new IdentityHashMap<>());
+            return row;
         }
 
         /** Clears, in the row and in the rows it relates, the fields no one may read ({@link DataPolicy#unreadByAnyone}). */

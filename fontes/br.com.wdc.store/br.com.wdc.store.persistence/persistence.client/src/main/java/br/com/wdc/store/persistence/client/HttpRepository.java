@@ -3,6 +3,7 @@ package br.com.wdc.store.persistence.client;
 import br.com.wdc.framework.commons.http.HttpTransport;
 import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
+import br.com.wdc.framework.commons.serialization.SerializationToken;
 import br.com.wdc.framework.domain.codec.ModelCodec;
 import br.com.wdc.framework.domain.repository.Repository;
 
@@ -29,12 +30,20 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
         reader.beginObject();
         Boolean answered = null;
         long id = -1;
+        E recorded = null;
         while (reader.hasNext()) {
             switch (reader.nextName()) {
                 case "success" -> answered = InputCoerceUtils.asBoolean(reader);
                 case "id" -> {
                     var v = InputCoerceUtils.asLong(reader);
                     if (v != null) id = v;
+                }
+                case "entity" -> {
+                    if (reader.peek() == SerializationToken.NULL) {
+                        reader.skipValue();
+                    } else {
+                        recorded = codec().readEntity(reader);
+                    }
                 }
                 default -> reader.skipValue();
             }
@@ -45,7 +54,18 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
         if (success && id >= 0) {
             codec().setGeneratedId(entity, id);
         }
+        if (success && recorded != null) {
+            adoptRecorded(entity, recorded);
+        }
         return success;
+    }
+
+    /**
+     * Puts on the entity just inserted what the server decided when recording it ({@code recorded}, as the requester may
+     * read it): as an insert in process leaves it. Nothing by default: the id is already set.
+     */
+    protected void adoptRecorded(E entity, E recorded) {
+        // nothing the server decides but the id
     }
 
     @Override

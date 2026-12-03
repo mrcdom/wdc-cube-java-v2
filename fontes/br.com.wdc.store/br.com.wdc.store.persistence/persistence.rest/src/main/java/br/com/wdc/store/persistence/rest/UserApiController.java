@@ -92,8 +92,10 @@ public class UserApiController {
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
-        if (success) { // the id of the row inserted; none when nothing was
+        if (success) { // the id of the row inserted, and the row as the requester may read it; none when nothing was
             writer.name("id").value(user.id());
+            writer.name("entity");
+            writeUser(writer, access.shapeCreated(user));
         }
         writer.endObject();
         json(ctx, writer);

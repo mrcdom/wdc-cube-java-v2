@@ -105,13 +105,24 @@ public class ProductRepositoryImpl extends BaseRepositoryImpl implements Product
             step.set(EN_PRODUCT.PRICE, price);
         }
         if (product.description() != null) {
-            step.set(EN_PRODUCT.DESCRIPTION, ProductDescriptions.sanitized(product.description()));
+            // the bean keeps what is recorded
+            product.withDescription(ProductDescriptions.sanitized(product.description()));
+            step.set(EN_PRODUCT.DESCRIPTION, product.description());
         }
         if (imageOrNull(product.image()) != null) {
             step.set(EN_PRODUCT.IMAGE, product.image());
         }
 
-        return step.execute() > 0;
+        // the price as the column keeps it (2.675 is recorded as 2.68), so the bean holds what a fetch would read; like
+        // every write, in a transaction (see PurchaseItemRepositoryImpl.insertRow on RETURNING in H2)
+        var inserted = step.returning(EN_PRODUCT.PRICE)
+                .fetchOne();
+        if (inserted == null) {
+            return false;
+        }
+        var recorded = inserted.get(EN_PRODUCT.PRICE);
+        product.withPrice(recorded == null ? null : recorded.doubleValue());
+        return true;
     }
 
     @Override

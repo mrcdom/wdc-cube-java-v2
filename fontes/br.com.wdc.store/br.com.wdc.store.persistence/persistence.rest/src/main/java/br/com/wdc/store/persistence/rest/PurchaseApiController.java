@@ -80,8 +80,10 @@ public class PurchaseApiController {
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
-        if (success) { // the id of the row inserted; none when nothing was
+        if (success) { // the id of the row inserted, and the row as the requester may read it; none when nothing was
             writer.name("id").value(purchase.id());
+            writer.name("entity");
+            codec.writeEntity(writer, access.shapeCreated(purchase));
         }
         writer.endObject();
         json(ctx, writer);

@@ -256,7 +256,9 @@ public final class RepositoryApiDocs {
                 .description("Result of an insert operation")
                 .addProperty("success", new BooleanSchema())
                 .addProperty("id", new IntegerSchema().format("int64").description("Generated entity ID"))
-                .addRequiredItem("success").addRequiredItem("id");
+                .addProperty("entity", new ObjectSchema().description("The row as recorded — what the server decided"
+                        + " included, such as an item's price — showing only what the requester may read"))
+                .addRequiredItem("success");
     }
 
     private static Schema<?> mutationResult() {
