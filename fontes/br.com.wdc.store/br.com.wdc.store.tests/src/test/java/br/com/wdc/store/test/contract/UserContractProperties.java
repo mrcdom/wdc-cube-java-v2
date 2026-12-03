@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import br.com.wdc.framework.domain.projection.ProjectionValues;
+import br.com.wdc.framework.domain.security.PasswordVerifiers;
 import br.com.wdc.store.domain.user.User;
 import br.com.wdc.store.domain.user.UserCriteria;
 import br.com.wdc.store.domain.user.UserRepository;
@@ -24,6 +25,7 @@ import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import net.jqwik.api.statistics.Statistics;
 import net.jqwik.api.lifecycle.AfterContainer;
 import net.jqwik.api.lifecycle.BeforeContainer;
 
@@ -34,6 +36,9 @@ import net.jqwik.api.lifecycle.BeforeContainer;
 class UserContractProperties {
 
     private static TestEnvironment env;
+
+    private static final String PASSWORD = "s3cret";
+    private static final String VERIFIER = PasswordVerifiers.fromPassword(PASSWORD);
 
     @BeforeContainer
     static void start() {
@@ -49,20 +54,32 @@ class UserContractProperties {
     @Property(tries = 200)
     void localAndRestAgree(@ForAll("operations") List<Op> operations) {
         env.resetDatabase();
-        var local = run(ContractRun.local(), UserRepository.BEAN.get(), operations);
+        // The same password, as each side takes it: to the repository it is already the verifier, through REST it is
+        // the password (with security off it comes as typed), and the server stores its verifier
+        var local = run(ContractRun.local(), new Side(UserRepository.BEAN.get(), VERIFIER), operations);
         env.resetDatabase();
-        var rest = run(ContractRun.rest(), env.userRepo(), operations);
+        var rest = run(ContractRun.rest(), new Side(env.userRepo(), PASSWORD), operations);
         ContractRun.assertAgree(local, rest);
+        // Writes that only ever fail would agree too: some runs must insert a user
+        boolean inserted = local.lines.stream().anyMatch(l -> l.startsWith("Insert[") && l.contains("-> true"));
+        Statistics.label("inserts a user")
+                .collect(inserted)
+                .coverage(c -> c.check(true).percentage(p -> p >= 10));
     }
 
-    private static ContractRun run(ContractRun run, UserRepository repo, List<Op> operations) {
+    /** One side of the comparison: its repository, and the password as it takes one. */
+    record Side(UserRepository repo, String password) {
+    }
+
+    private static ContractRun run(ContractRun run, Side side, List<Op> operations) {
+        var repo = side.repo();
         var ids = new ArrayList<Long>();
         for (var u : repo.fetch(new UserCriteria()
                 .withOrderBy(UserCriteria.OrderBy.OLDEST_FIRST))) {
             ids.add(u.id());
         }
         for (var op : operations) {
-            run.record(op.toString(), () -> op.apply(repo, ids));
+            run.record(op.toString(), () -> op.apply(side, ids));
         }
         run.record("final table", () -> {
             var rows = new ArrayList<String>();
@@ -84,40 +101,41 @@ class UserContractProperties {
     // :: Operations
 
     sealed interface Op {
-        String apply(UserRepository repo, List<Long> ids);
+        String apply(Side side, List<Long> ids);
     }
 
-    record Values(String userName, String password, String name, String roles) {
-        User toUser() {
+    /** What a write carries; the password, when it has one, is the side's ({@link Side#password()}): never compared. */
+    record Values(String userName, String name, String roles, boolean withPassword) {
+        User toUser(Side side) {
             return new User()
                     .withUserName(userName)
-                    .withPassword(password)
+                    .withPassword(withPassword ? side.password() : null)
                     .withName(name)
                     .withRoles(roles);
         }
 
         @Override
         public String toString() {
-            return "{userName=" + text(userName) + ", password=" + text(password) + ", name=" + text(name)
-                    + ", roles=" + text(roles) + "}";
+            return "{userName=" + text(userName) + ", name=" + text(name) + ", roles=" + text(roles) + ", password="
+                    + withPassword + "}";
         }
     }
 
     /** The fields a projection marks: bit 0 id, 1 userName, 2 password, 3 name, 4 roles. */
-    static User projection(int mask) {
+    static User projection(int mask, boolean withPassword) {
         var pv = ProjectionValues.INSTANCE;
         return new User()
                 .withId((mask & 1) != 0 ? pv.i64 : null)
                 .withUserName((mask & 2) != 0 ? pv.str : null)
-                .withPassword((mask & 4) != 0 ? pv.str : null)
+                .withPassword(withPassword && (mask & 4) != 0 ? pv.str : null)
                 .withName((mask & 8) != 0 ? pv.str : null)
                 .withRoles((mask & 16) != 0 ? pv.str : null);
     }
 
     record Insert(Values values) implements Op {
-        public String apply(UserRepository repo, List<Long> ids) {
-            var user = values.toUser();
-            boolean ok = repo.insert(user);
+        public String apply(Side side, List<Long> ids) {
+            var user = values.toUser(side);
+            boolean ok = side.repo().insert(user);
             if (ok && user.id() != null) {
                 ids.add(user.id());
             }
@@ -130,28 +148,31 @@ class UserContractProperties {
     }
 
     record Update(Ref ref, Values values, UpdateMode mode, int mask) implements Op {
-        public String apply(UserRepository repo, List<Long> ids) {
+        public String apply(Side side, List<Long> ids) {
+            var repo = side.repo();
             var id = ref.resolve(ids);
-            var user = values.toUser()
+            var user = values.toUser(side)
                     .withId(id);
             return switch (mode) {
                 case ONLY_VALUES -> String.valueOf(repo.update(user));
                 case AGAINST_OLD_STATE -> String.valueOf(repo.update(user, repo.fetchById(id, null)));
-                case WITH_PROJECTION -> String.valueOf(repo.update(user, null, projection(mask)));
+                case WITH_PROJECTION -> String.valueOf(repo.update(user, null, projection(mask, true)));
             };
         }
     }
 
     record Delete(Ref ref) implements Op {
-        public String apply(UserRepository repo, List<Long> ids) {
-            return String.valueOf(repo.delete(new UserCriteria()
+        public String apply(Side side, List<Long> ids) {
+            return String.valueOf(side.repo().delete(new UserCriteria()
                     .withUserId(ref.resolve(ids))));
         }
     }
 
     record FetchById(Ref ref, int mask) implements Op {
-        public String apply(UserRepository repo, List<Long> ids) {
-            var u = repo.fetchById(ref.resolve(ids), mask == 0 ? null : projection(mask));
+        public String apply(Side side, List<Long> ids) {
+            // The password is not asked for: through REST it is never read, by design
+            var u = side.repo()
+                    .fetchById(ref.resolve(ids), mask == 0 ? null : projection(mask, false));
             return u == null ? "null" : render(u, ids);
         }
     }
@@ -182,7 +203,8 @@ class UserContractProperties {
             return c;
         }
 
-        public String apply(UserRepository repo, List<Long> ids) {
+        public String apply(Side side, List<Long> ids) {
+            var repo = side.repo();
             var found = repo.fetch(criteria(ids), offset, limit).stream().map(u -> render(u, ids)).toList();
             return "count=" + repo.count(criteria(ids)) + " " + found;
         }
@@ -216,10 +238,11 @@ class UserContractProperties {
     }
 
     static Arbitrary<Values> values() {
-        // The password is never generated: through REST it is the password (the server stores its verifier), to the
-        // repository it is already the verifier — no value means the same to both. Its contract has tests of its own.
-        var passwords = Arbitraries.just((String) null);
-        return Combinators.combine(texts(), passwords, texts(), roles()).as(Values::new);
+        // Mostly with a password: a user without one is refused on insert (the column is NOT NULL)
+        var withPassword = Arbitraries.integers()
+                .between(0, 4)
+                .map(n -> n != 0);
+        return Combinators.combine(texts(), texts(), roles(), withPassword).as(Values::new);
     }
 
     static Arbitrary<Op> insert() {
