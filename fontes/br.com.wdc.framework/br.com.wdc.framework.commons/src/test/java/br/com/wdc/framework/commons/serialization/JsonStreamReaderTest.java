@@ -76,6 +76,19 @@ public class JsonStreamReaderTest {
 		assertEquals("", stringOf("\"\""));
 	}
 
+	/** A unicode escape is four hex digits and nothing else; a raw control character is not text. Both are syntax errors. */
+	@Test
+	public void aMalformedUnicodeEscape_orARawControlCharacter_isRefused() {
+		refused("\"\\u+041\"");
+		refused("\"\\u-041\"");
+		refused("\"\\uZZZZ\"");
+		refused("\"\\u00g1\"");
+		refused("\"a\u0001b\"");
+		refused("\"a\\n\u0000\"");
+		assertEquals("A", stringOf("\"\\u0041\""));
+		assertEquals("\u00ff", stringOf("\"\\u00Ff\""));
+	}
+
 	@Test
 	public void aSurrogatePair_isOneCharacter_andHalfOfOneIsRefused() {
 		assertEquals("😀", stringOf("\"\\ud83d\\ude00\""));
