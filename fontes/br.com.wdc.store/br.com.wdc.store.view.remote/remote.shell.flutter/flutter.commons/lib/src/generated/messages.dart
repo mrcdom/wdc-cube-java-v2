@@ -37,7 +37,9 @@ abstract final class MessageKeys {
   static const String connectionRetryNow = 'connection.retryNow';
   static const String errorAccessDenied = 'error.accessDenied';
   static const String errorCartEmptyPurchase = 'error.cart.emptyPurchase';
+  static const String errorCartPricesChanged = 'error.cart.pricesChanged';
   static const String errorCartProductNotFound = 'error.cart.productNotFound';
+  static const String errorCartQuantityAboveMaximum = 'error.cart.quantityAboveMaximum';
   static const String errorCartQuantityAtLeastOne = 'error.cart.quantityAtLeastOne';
   static const String errorCartQuantityBelowOne = 'error.cart.quantityBelowOne';
   static const String errorCartQuantityMalformed = 'error.cart.quantityMalformed';
@@ -137,7 +139,9 @@ const Map<String, Map<String, String>> _texts = {
     'connection.retryNow': 'Retry now',
     'error.accessDenied': 'Access denied: {reason}',
     'error.cart.emptyPurchase': 'The cart must have at least one item to complete a purchase.',
+    'error.cart.pricesChanged': 'The prices have changed. Check the new total and buy again to confirm.',
     'error.cart.productNotFound': 'Product not found in the database.',
+    'error.cart.quantityAboveMaximum': 'A cart holds at most {max} of each product: the quantity was kept at that.',
     'error.cart.quantityAtLeastOne': 'The quantity of items in the cart must be at least 1 (one).',
     'error.cart.quantityBelowOne': 'Some products have a quantity of less than one item. Unable to purchase.',
     'error.cart.quantityMalformed': 'The quantity value is malformed.',
@@ -235,7 +239,9 @@ const Map<String, Map<String, String>> _texts = {
     'connection.retryNow': 'Tentar agora',
     'error.accessDenied': 'Acesso negado: {reason}',
     'error.cart.emptyPurchase': 'O carrinho precisa ter pelo menos um item para concluir a compra.',
+    'error.cart.pricesChanged': 'Os preços mudaram. Confira o novo total e compre de novo para confirmar.',
     'error.cart.productNotFound': 'Produto não encontrado no banco de dados.',
+    'error.cart.quantityAboveMaximum': 'Um carrinho leva no máximo {max} de cada produto: a quantidade ficou nesse valor.',
     'error.cart.quantityAtLeastOne': 'A quantidade de itens no carrinho deve ser de pelo menos 1 (um).',
     'error.cart.quantityBelowOne': 'Alguns produtos têm quantidade menor que um item. Não é possível comprar.',
     'error.cart.quantityMalformed': 'O valor da quantidade está mal formado.',

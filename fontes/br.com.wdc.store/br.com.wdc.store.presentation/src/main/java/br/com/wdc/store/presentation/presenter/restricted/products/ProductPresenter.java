@@ -96,9 +96,11 @@ public class ProductPresenter extends AbstractCubePresenter<StoreApplication> {
         }
 
         try {
-            app.getCart().addProduct(this.scope.product.get(), quantity);
+            var kept = app.getCart().addProduct(this.scope.product.get(), quantity);
 
-            new CartKeys(this.app).flip();
+            new CartKeys(this.app)
+                    .withQuantityLimited(kept.limited())
+                    .flip();
         } catch (OfflineException caught) {
             this.alertDatabaseNotAvailable();
             LOG.error("addToCart: the cart is unavailable", caught);

@@ -27,6 +27,16 @@ public class CubeNavigation<T extends CubeApplication> {
 
     private boolean notInterruped;
 
+    /** Putting back the presenters that were there, after a failure. */
+    private boolean restoring;
+
+    /** The last navigation a presenter asked for while being put back: it runs once this one has ended. */
+    private CubePlace askedPlace;
+    private CubeIntent askedIntent;
+
+    /** Runs after a failed navigation: it gets no follow-up of its own. */
+    private boolean followUp;
+
     @SuppressWarnings("unchecked")
     public CubeNavigation(CubeApplication app) {
         this.reflowCount = 1;
@@ -38,7 +48,16 @@ public class CubeNavigation<T extends CubeApplication> {
         this.sourceIntent = app.newIntent();
     }
 
-    /** Walks the path from the root down to the target place, applying the intent to each presenter. */
+    /**
+     * Walks the path from the root down to the target place, applying the intent to each presenter.
+     *
+     * <p>
+     * When it fails, with any {@link Throwable}, and was not interrupted, it puts back the presenters that were there,
+     * releases the ones it created and gives its slot back before throwing the failure again. A presenter being put
+     * back may ask for a navigation (a guard does); that one runs then, once, and a failure of it goes with the
+     * original one, suppressed.
+     * </p>
+     */
     public boolean execute(CubePlace target, CubeIntent targetIntent) {
         try {
             if (target.isUnresolved()) {
@@ -89,9 +108,10 @@ public class CubeNavigation<T extends CubeApplication> {
                 commit(nextPresenters);
             }
             return result;
-        } catch (Exception caught) {
+        } catch (Throwable caught) {
             if (notInterruped) {
                 rollback(caught);
+                runFollowUp(caught);
             }
             throw Rethrow.asRuntimeException(caught);
         }
@@ -101,7 +121,40 @@ public class CubeNavigation<T extends CubeApplication> {
         this.notInterruped = false;
     }
 
-    private void rollback(Exception caught) {
+    boolean isRestoring() {
+        return this.restoring;
+    }
+
+    void askedWhileRestoring(CubePlace place, CubeIntent intent) {
+        if (this.followUp) {
+            LOG.debug("Navigation to " + place + " asked while a follow-up was failing: dropped");
+            return;
+        }
+        this.askedPlace = place;
+        this.askedIntent = intent;
+    }
+
+    private void runFollowUp(Throwable caught) {
+        var place = this.askedPlace;
+        var intent = this.askedIntent;
+        this.askedPlace = null;
+        this.askedIntent = null;
+        if (place == null) {
+            return;
+        }
+        try {
+            var next = this.app.newNavigation();
+            next.followUp = true;
+            next.execute(place, intent);
+        } catch (Throwable followUpFailed) {
+            if (followUpFailed != caught) {
+                caught.addSuppressed(followUpFailed);
+            }
+        }
+    }
+
+    private void rollback(Throwable caught) {
+        this.restoring = true;
         try {
             var presenterIds = new ArrayList<Integer>();
             presenterIds.addAll(this.curPresenterMap.keySet());
@@ -129,6 +182,7 @@ public class CubeNavigation<T extends CubeApplication> {
                 this.newPresenterMap.clear();
             }
         } finally {
+            this.restoring = false;
             this.app.updateHistory();
             this.app.navigation = null;
         }

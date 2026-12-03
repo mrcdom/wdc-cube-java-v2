@@ -355,6 +355,8 @@ When navigating from `product?pr-id=5` to `cart`, the sequence is:
 
 Presenters shared between the previous state and the new one are not recreated — they are only notified with `applyParameters(intent, false, ...)`.
 
+When `applyParameters` fails with any `Throwable`, the navigation rolls back: the presenters that were there are put back with the source address, the ones it created are released, and its slot is given back before the failure is thrown again. A presenter being put back may ask for a navigation (a guard does). That navigation does not start then: `navigate` answers `false`, and it runs once the rollback has ended. If it fails too, its failure goes with the original one, suppressed, and it gets no follow-up of its own. Chained redirects are limited: past ten, `IllegalStateException`, and the navigation rolls back. See [ADR 0037](adr/0037-a-failed-navigation-ends-before-what-follows-it.md).
+
 ### Access Control — Navigation Guards
 
 `OpenPresenter` and `RestrictedPresenter` act as guards. Each one checks a condition at the start of `applyParameters` and, if it is not met, redirects to another state:

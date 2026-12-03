@@ -42,5 +42,7 @@ A record is not edited once accepted, except to fix a mistake or a link. A decis
 | [0034](0034-a-login-is-unique-whatever-its-case.md) | A login is unique whatever its case | Accepted |
 | [0035](0035-a-remote-view-follows-its-user.md) | A remote view follows its user | Accepted |
 | [0036](0036-the-row-cap-holds-for-collections.md) | What a projection may ask is the repository's to say | Accepted |
+| [0037](0037-a-failed-navigation-ends-before-what-follows-it.md) | A failed navigation ends before what follows it | Accepted |
+| [0038](0038-the-cart-buys-at-the-total-it-shows.md) | The cart buys at the total it shows | Accepted |
 
 New record: copy the shape of an existing one (`# NNNN. <decision as a sentence>`, Date, Status, Context, Decision, Consequences, and Alternatives considered when there were real ones), take the next number, and add it to this table.

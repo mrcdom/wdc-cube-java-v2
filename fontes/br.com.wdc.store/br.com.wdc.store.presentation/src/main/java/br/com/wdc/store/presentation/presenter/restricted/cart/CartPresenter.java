@@ -17,6 +17,7 @@ import br.com.wdc.framework.domain.exception.OfflineException;
 import br.com.wdc.store.domain.exception.InvalidCartItemException;
 import br.com.wdc.store.i18n.Messages;
 import br.com.wdc.store.presentation.StoreApplication;
+import br.com.wdc.store.presentation.presenter.restricted.cart.calls.ProductPricesQuery;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 import br.com.wdc.store.presentation.presenter.restricted.receipt.ReceiptKeys;
 
@@ -56,8 +57,11 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
         this.syncRows();
 
         // Read on every call: a reused presenter goes where its parent puts it now, not where it was first put
-        this.ownerSlot = new CartKeys(this.app, intent).parentSlot();
-        if (initialization) {
+        var keys = new CartKeys(this.app, intent);
+        this.ownerSlot = keys.parentSlot();
+        if (keys.quantityLimited()) {
+            this.alertQuantityLimited();
+            LOG.info("applyParameters.alertQuantityLimited: {}", this.scope.errorMessage.get());
         }
 
         this.ownerSlot.setScope(this.scope);
@@ -80,15 +84,20 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
             return;
         }
 
-        var found = this.cart.modifyProductQuantity(productId, quantity);
-        if (!found) {
+        var kept = this.cart.modifyProductQuantity(productId, quantity);
+        if (kept == null) {
             this.alertProductNotFound();
             LOG.warn("modifyQuantity.alertProductNotFound: {}", this.scope.errorMessage.get());
+            return;
+        }
+        if (kept.limited()) {
+            this.alertQuantityLimited();
+            LOG.info("modifyQuantity.alertQuantityLimited: {}", this.scope.errorMessage.get());
         } else {
             this.scope.errorCode.set(0);
             this.scope.errorMessage.set(null);
-            this.syncRows();
         }
+        this.syncRows();
     }
 
     private void removeProduct(long productId) {
@@ -152,20 +161,63 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
             return;
         }
 
+        // The total the user confirmed is the one bought: the prices are read again, and a change is shown, not bought
+        var shown = cents(this.scope.total.get());
+        Map<Long, Double> prices;
         try {
-            var purchaseId = this.cart.commit(this.app.getSubject());
+            prices = new ProductPricesQuery()
+                    .withProductIds(this.cart.getCartItems()
+                            .stream()
+                            .map(item -> item.id)
+                            .toList())
+                    .run();
+        } catch (OfflineException caught) {
+            this.alertDatabaseOffline();
+            LOG.error("buy.alertDatabaseOffline: {}", this.scope.errorMessage.get(), caught);
+            return;
+        }
+        var gone = this.cart.reprice(prices);
+        this.syncRows();
+        if (!gone.isEmpty()) {
+            this.alertProductNotFound();
+            LOG.warn("buy.alertProductNotFound: {} (products {})", this.scope.errorMessage.get(), gone);
+            return;
+        }
+        if (cents(this.scope.total.get()) != shown) {
+            this.alertPricesChanged();
+            LOG.info("buy.alertPricesChanged: the total went from {} to {} cents", shown,
+                    cents(this.scope.total.get()));
+            return;
+        }
 
+        Long purchaseId;
+        try {
+            purchaseId = this.cart.commit(this.app.getSubject());
+        } catch (InvalidCartItemException caught) {
+            this.alertThereIsItemWhichValueIsLessThanOne();
+            LOG.error("buy.alertThereIsItemWhichValueIsLessThanOne: {}", this.scope.errorMessage.get(), caught);
+            return;
+        } catch (OfflineException caught) {
+            this.alertDatabaseOffline();
+            LOG.error("buy.alertDatabaseOffline: {}", this.scope.errorMessage.get(), caught);
+            return;
+        }
+
+        // The purchase is made. From here on nothing may tell the user to try again: the rows follow the cart, now
+        // empty, even if the receipt cannot be shown (that failure is the application's unexpected-error alert)
+        try {
             new ReceiptKeys(this.app)
                     .withPurchaseId(purchaseId)
                     .withPurchaseMade(true)
                     .flip();
-        } catch (InvalidCartItemException caught) {
-            this.alertThereIsItemWhichValueIsLessThanOne();
-            LOG.error("buy.alertThereIsItemWhichValueIsLessThanOne: {}", this.scope.errorMessage.get(), caught);
-        } catch (OfflineException caught) {
-            this.alertDatabaseOffline();
-            LOG.error("buy.alertDatabaseOffline: {}", this.scope.errorMessage.get(), caught);
+        } finally {
+            this.syncRows();
         }
+    }
+
+    /** {@code amount} as the views show it: with two decimal places. */
+    private static long cents(Double amount) {
+        return amount == null ? 0L : Math.round(amount * 100);
     }
 
     // :: Message Methods
@@ -201,6 +253,19 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
     protected void alertDatabaseOffline() {
         this.scope.errorCode.set(4);
         this.scope.errorMessage.set(Messages.errorDatabaseOffline());
+        this.clearErrorAfterDelay();
+    }
+
+    protected void alertPricesChanged() {
+        this.scope.errorCode.set(7);
+        this.scope.errorMessage.set(Messages.errorCartPricesChanged());
+        this.clearErrorAfterDelay();
+    }
+
+    /** Not a refusal: the quantity was kept at the most a cart takes, and the user is told which that is. */
+    protected void alertQuantityLimited() {
+        this.scope.errorCode.set(8);
+        this.scope.errorMessage.set(Messages.errorCartQuantityAboveMaximum(CartManager.MAX_QUANTITY));
         this.clearErrorAfterDelay();
     }
 

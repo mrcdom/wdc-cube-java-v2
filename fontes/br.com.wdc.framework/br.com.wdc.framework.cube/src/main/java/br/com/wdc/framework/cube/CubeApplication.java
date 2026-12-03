@@ -101,8 +101,20 @@ public abstract class CubeApplication {
 
 	CubeNavigation<?> navigation;
 
-	/** Goes to the place, walking its path from the root. {@code false} when some presenter interrupted the walk. */
+	/**
+	 * Goes to the place, walking its path from the root. {@code false} when some presenter interrupted the walk.
+	 *
+	 * <p>
+	 * Asked for by a presenter that a failed navigation is putting back (a guard, for one), it does not start then:
+	 * it answers {@code false} and runs once that navigation has ended (see {@link CubeNavigation}).
+	 * </p>
+	 */
 	public boolean navigate(CubePlace target, CubeIntent intent) {
+		var current = this.navigation;
+		if (current != null && current.isRestoring()) {
+			current.askedWhileRestoring(target, intent);
+			return false;
+		}
 		return this.newNavigation().execute(target, intent);
 	}
 
@@ -131,13 +143,14 @@ public abstract class CubeApplication {
 		return found != null ? found : root;
 	}
 
-	private CubeNavigation<?> newNavigation() {
+	CubeNavigation<?> newNavigation() {
         if (this.navigation != null) {
-            this.navigation.interrupt();
-
+            // checked before interrupting: the navigation in progress then rolls back and gives its slot back
             if (this.navigation.reflowCount > 10) {
-                throw new AssertionError("Navigation recursion detected");
+                throw new IllegalStateException("Navigation recursion detected");
             }
+
+            this.navigation.interrupt();
 
             var newContext = new CubeNavigation<>(this);
             newContext.reflowCount = this.navigation.reflowCount + 1;
