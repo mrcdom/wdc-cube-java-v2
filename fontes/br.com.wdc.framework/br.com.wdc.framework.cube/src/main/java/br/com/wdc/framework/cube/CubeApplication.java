@@ -101,29 +101,6 @@ public abstract class CubeApplication {
 
 	CubeNavigation<?> navigation;
 
-	/** What the props held before the navigation in progress, and the redirects it led to, changed them. */
-	private PropJournal journal;
-
-	/** The journal of the navigation that starts: the one already open, when it is a redirect, or a new one. */
-	final PropJournal openJournal() {
-		if (this.journal == null) {
-			this.journal = new PropJournal();
-		}
-		return this.journal;
-	}
-
-	/** Closes the journal, if it is still this one: the navigation ended, gone through or undone. */
-	final void closeJournal(PropJournal ended) {
-		if (this.journal == ended) {
-			this.journal = null;
-		}
-	}
-
-	/** The open journal, while a navigation runs; {@code null} otherwise. */
-	final PropJournal journal() {
-		return this.journal;
-	}
-
 	/**
 	 * Goes to the place, walking its path from the root. {@code false} when some presenter interrupted the walk. When it
 	 * fails, the composition from before comes back as it was before the failure is thrown (see {@link CubeNavigation}).
@@ -171,6 +148,8 @@ public abstract class CubeApplication {
 
             // Migrate created presenters from interrupted navigation
             newContext.newPresenterMap.putAll(this.navigation.newPresenterMap);
+            // and its journal: a failure goes back to the composition from before the first navigation
+            newContext.journal = this.navigation.journal;
 
             this.navigation = newContext;
             return newContext;

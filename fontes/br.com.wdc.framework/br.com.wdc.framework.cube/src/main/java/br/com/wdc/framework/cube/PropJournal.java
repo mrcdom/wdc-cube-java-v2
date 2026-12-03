@@ -11,10 +11,10 @@ import java.util.Map;
  *
  * <p>
  * The composition lives in props: a child hands its scope to its parent's slot, which puts it in one of the parent's
- * props, and what the views show is in props too. The journal belongs to the application: its first navigation opens
- * it, the redirects that follow share it, and while it is open each prop of a scope of that application
- * ({@link Scope#journal}) keeps here the value it had first. Undoing gives each one that value back, and asks for its
- * redraw when that differs from the current one.
+ * props, and what the views show is in props too. The journal belongs to the navigation, and is handed to the redirect
+ * that interrupts it. While the application has a navigation running, each prop of a scope of that application
+ * ({@link Scope#journal}) keeps in its journal the value it had first. Undoing gives each one that value back, and asks
+ * for its redraw when that differs from the current one.
  * </p>
  */
 final class PropJournal {

@@ -258,11 +258,12 @@ public class FailedNavigationTest {
         var redraws = new int[1];
         home.scope.setUpdater(() -> redraws[0]++);
 
-        var journal = app.openJournal();
+        app.navigation = new CubeNavigation<>(app);
+        var journal = app.navigation.journal;
         home.scope.shown.set("changed");
         home.scope.shown.set("own panels"); // back to the first value before the undo
         var before = redraws[0];
-        app.closeJournal(journal);
+        app.navigation = null;
         journal.undo();
 
         assertEquals("own panels", home.scope.shown.get());
@@ -338,7 +339,7 @@ public class FailedNavigationTest {
         assertThrows(IllegalStateException.class, () -> app.navigate(Places.HOME, app.newIntent()));
 
         assertNull("the other application's change, on the same thread, is not undone", other.root.content.get());
-        assertNull(app.journal());
-        assertNull(other.journal());
+        assertNull(app.navigation);
+        assertNull(other.navigation);
     }
 }

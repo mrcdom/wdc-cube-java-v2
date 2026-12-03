@@ -111,7 +111,8 @@ public abstract class Scope {
         for (var scope = this; scope != null; scope = scope.owner) {
             var application = scope.app;
             if (application != null) {
-                return application.journal();
+                var navigation = application.navigation;
+                return navigation != null ? navigation.journal : null;
             }
         }
         return null;
