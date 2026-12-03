@@ -21,7 +21,6 @@ public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Internal Instance Fields
 
-    private Long purchaseId;
     private ScopeSlot ownerSlot;
 
     // :: Constructor
@@ -36,7 +35,8 @@ public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication> {
     @Override
     public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
         var keys = new ReceiptKeys(this.app, intent);
-        var pPurchaseId = keys.purchaseId() != null ? keys.purchaseId() : this.purchaseId;
+        var shownId = this.shownPurchaseId();
+        var pPurchaseId = keys.purchaseId() != null ? keys.purchaseId() : shownId;
         if (pPurchaseId == null) {
             // No usable id in the address: nothing to show; go to the home, with the intent in transit
             new HomeKeys(this.app, intent).flip();
@@ -44,10 +44,8 @@ public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication> {
         }
         this.scope.notifySuccess.set(keys.purchaseMade());
 
-        if (this.scope.receipt.get() == null || !Objects.equals(pPurchaseId, this.purchaseId)) {
-            var receipt = this.loadReceipt(pPurchaseId);
-            this.purchaseId = pPurchaseId;
-            this.scope.receipt.set(receipt);
+        if (!Objects.equals(pPurchaseId, shownId)) {
+            this.scope.receipt.set(this.loadReceipt(pPurchaseId));
         }
 
         // Read on every call: a reused presenter goes where its parent puts it now, not where it was first put
@@ -68,7 +66,13 @@ public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication> {
     @Override
     public void publishParameters(CubeIntent intent) {
         new ReceiptKeys(this.app, intent)
-                .withPurchaseId(this.purchaseId);
+                .withPurchaseId(this.shownPurchaseId());
+    }
+
+    /** The purchase whose receipt is shown: kept in the scope, so a failed navigation gives it back with the receipt. */
+    private Long shownPurchaseId() {
+        var receipt = this.scope.receipt.get();
+        return receipt != null ? receipt.purchaseId : null;
     }
 
     // :: Data Loaders

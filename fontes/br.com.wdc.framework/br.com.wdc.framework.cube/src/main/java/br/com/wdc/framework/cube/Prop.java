@@ -28,8 +28,20 @@ public final class Prop<T> {
         if (Objects.equals(value, newValue)) {
             return;
         }
+        PropJournal.record(this, value);
         value = newValue;
         owner.adopt(newValue);
+        owner.changed();
+    }
+
+    /**
+     * Gives the prop back a value it had, when a navigation that changed it failed. The scope is always told: what draws
+     * it must be drawn again with the value restored.
+     */
+    @SuppressWarnings("unchecked")
+    void restore(Object previous) {
+        value = (T) previous;
+        owner.adopt(previous);
         owner.changed();
     }
 

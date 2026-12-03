@@ -23,19 +23,13 @@ public class CubeNavigation<T extends CubeApplication> {
 
     private CubePlace targetPlace;
 
-    private CubeIntent sourceIntent;
-
     private boolean notInterruped;
 
-    /** Putting back the presenters that were there, after a failure. */
-    private boolean restoring;
-
-    /** The last navigation a presenter asked for while being put back: it runs once this one has ended. */
-    private CubePlace askedPlace;
-    private CubeIntent askedIntent;
-
-    /** Runs after a failed navigation: it gets no follow-up of its own. */
-    private boolean followUp;
+    /**
+     * What the props held before this navigation, or before the first of the redirects it belongs to, changed them:
+     * shared along the redirects, so a failure puts back the composition from before the first one.
+     */
+    private final PropJournal journal;
 
     @SuppressWarnings("unchecked")
     public CubeNavigation(CubeApplication app) {
@@ -44,18 +38,17 @@ public class CubeNavigation<T extends CubeApplication> {
         this.app = (T) app;
         this.curPresenterMap = app.presenterMap;
         this.newPresenterMap = new HashMap<>();
-
-        this.sourceIntent = app.newIntent();
+        this.journal = PropJournal.open();
     }
 
     /**
      * Walks the path from the root down to the target place, applying the intent to each presenter.
      *
      * <p>
-     * When it fails, with any {@link Throwable}, and was not interrupted, it puts back the presenters that were there,
-     * releases the ones it created and gives its slot back before throwing the failure again. A presenter being put
-     * back may ask for a navigation (a guard does); that one runs then, once, and a failure of it goes with the
-     * original one, suppressed.
+     * When it fails, with any {@link Throwable}, and was not interrupted, the composition from before it comes back as it
+     * was, without walking the places again: the presenters it created are released (leaves first), every prop it
+     * changed gets its value back and is drawn again, and the slot is given back; then the failure is thrown to the
+     * caller. No {@code applyParameters} runs on the way back, so no rule that depends on data can lead elsewhere.
      * </p>
      */
     public boolean execute(CubePlace target, CubeIntent targetIntent) {
@@ -111,7 +104,6 @@ public class CubeNavigation<T extends CubeApplication> {
         } catch (Throwable caught) {
             if (notInterruped) {
                 rollback(caught);
-                runFollowUp(caught);
             }
             throw Rethrow.asRuntimeException(caught);
         }
@@ -121,70 +113,25 @@ public class CubeNavigation<T extends CubeApplication> {
         this.notInterruped = false;
     }
 
-    boolean isRestoring() {
-        return this.restoring;
-    }
-
-    void askedWhileRestoring(CubePlace place, CubeIntent intent) {
-        if (this.followUp) {
-            LOG.debug("Navigation to " + place + " asked while a follow-up was failing: dropped");
-            return;
-        }
-        this.askedPlace = place;
-        this.askedIntent = intent;
-    }
-
-    private void runFollowUp(Throwable caught) {
-        var place = this.askedPlace;
-        var intent = this.askedIntent;
-        this.askedPlace = null;
-        this.askedIntent = null;
-        if (place == null) {
-            return;
-        }
-        try {
-            var next = this.app.newNavigation();
-            next.followUp = true;
-            next.execute(place, intent);
-        } catch (Throwable followUpFailed) {
-            if (followUpFailed != caught) {
-                caught.addSuppressed(followUpFailed);
-            }
-        }
-    }
-
     private void rollback(Throwable caught) {
-        this.restoring = true;
         try {
-            var presenterIds = new ArrayList<Integer>();
-            presenterIds.addAll(this.curPresenterMap.keySet());
-            presenterIds.sort(Comparator.naturalOrder());
-
-            for (int i = 0, iLast = presenterIds.size() - 1; i <= iLast; i++) {
-                var presenterId = presenterIds.get(i);
-                try {
-                    this.newPresenterMap.remove(presenterId);
-
-                    var presenter = this.curPresenterMap.get(presenterId);
-                    if (presenter != null) {
-                        presenter.applyParameters(this.sourceIntent, false, i == iLast);
-                    } else {
-                        LOG.debug("Missing presenter for ID=" + presenterId);
-                    }
-                } catch (Exception otherCaught) {
-                    LOG.debug("Restoring the source state of presenter " + presenterId + " failed", otherCaught);
-                    caught.addSuppressed(otherCaught);
-                }
+            // The presenters made for the failed composition go first: what their release changes is undone too
+            for (var presenterId : this.curPresenterMap.keySet()) {
+                this.newPresenterMap.remove(presenterId);
             }
-
-            if (this.newPresenterMap.size() > 0) {
+            if (!this.newPresenterMap.isEmpty()) {
                 releasePresenters(this.newPresenterMap);
                 this.newPresenterMap.clear();
             }
         } finally {
-            this.restoring = false;
-            this.app.updateHistory();
-            this.app.navigation = null;
+            try {
+                this.journal.undo();
+            } catch (RuntimeException undoFailed) {
+                caught.addSuppressed(undoFailed);
+            } finally {
+                this.app.updateHistory();
+                this.app.navigation = null;
+            }
         }
     }
 
@@ -211,6 +158,7 @@ public class CubeNavigation<T extends CubeApplication> {
             this.app.lastPlace = nextPresenters.isEmpty()
                     ? this.targetPlace
                     : nextPresenters.get(nextPresenters.size() - 1).place;
+            this.journal.discard();
             this.app.navigation = null;
             this.app.updateHistory();
         }

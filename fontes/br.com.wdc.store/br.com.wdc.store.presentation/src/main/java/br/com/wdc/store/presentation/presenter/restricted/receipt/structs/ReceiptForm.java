@@ -8,6 +8,8 @@ public class ReceiptForm implements Serializable {
 
     private static final long serialVersionUID = -3783933804174247490L;
 
+    /** The purchase this receipt is of. */
+    public Long purchaseId;
     public Long date;
     public List<ReceiptItem> items;
     public Double total;
