@@ -119,7 +119,7 @@ public class CubeNavigation<T extends CubeApplication> {
                         LOG.debug("Missing presenter for ID=" + presenterId);
                     }
                 } catch (Exception otherCaught) {
-                    LOG.debug("Restoring source state: " + caught.getMessage());
+                    LOG.debug("Restoring the source state of presenter " + presenterId + " failed", otherCaught);
                     caught.addSuppressed(otherCaught);
                 }
             }

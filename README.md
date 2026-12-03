@@ -304,7 +304,7 @@ Every Java host starts from an explicit **work directory**, given by `--workdir=
 # port = 8080    # Javalin only
 
 [security]
-# jwt.secret = "your-secret-key"   # enables JWT authentication on the REST API
+# jwt.secret = "..."   # required, at least 32 bytes, kept in application.local.toml (start-server.sh writes one)
 
 [management]
 # token = "..."   # enables GET /metrics (Prometheus format), with Authorization: Bearer <token>

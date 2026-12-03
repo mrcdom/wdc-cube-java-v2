@@ -2,7 +2,8 @@
 """
 Checks the compose setup end to end, from outside, with nothing but Python's standard library: both instances ready
 and connected on their mesh, a sign-in through nginx whose token works on both instances, a session ended on one
-instance refused by the other, nginx's limit on /api/auth, and Prometheus scraping both instances.
+instance refused by the other, nginx's limits on /api/auth and /api/tx/begin, the mesh's path kept off nginx, and
+Prometheus scraping both instances.
 Run it after `docker compose up -d --wait`. Each check prints PASS or FAIL; the exit code is 1 when any failed.
 """
 import base64
@@ -145,6 +146,13 @@ if check("admin signs in on A", admin is not None):
 
 statuses = [call(NGINX, "/api/auth/challenge", {"userName": "nobody"})[0] for _ in range(100)]
 check(f"nginx limits /api/auth per address ({statuses.count(429)} of 100 answered 429)", 429 in statuses)
+
+for path in ("/cluster", "/cluster/", "/cluster//"):
+    status, body = call(NGINX, path)
+    check(f"nginx keeps {path} to itself", status == 404 and b"nginx" in body)
+
+statuses = [call(NGINX, "/api/tx/begin/", {})[0] for _ in range(100)]
+check(f"nginx limits /api/tx/begin/ as /api/tx/begin ({statuses.count(429)} of 100 answered 429)", 429 in statuses)
 
 check("Prometheus scrapes both instances", wait_for(targets_up, 60))
 

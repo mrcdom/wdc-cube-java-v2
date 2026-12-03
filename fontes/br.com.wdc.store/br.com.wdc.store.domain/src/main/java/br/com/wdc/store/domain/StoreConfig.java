@@ -2,6 +2,7 @@ package br.com.wdc.store.domain;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -120,6 +121,32 @@ public final class StoreConfig {
 
     public static String getJwtSecret() {
         return jwtSecret;
+    }
+
+    /** The shortest {@code security.jwt.secret} accepted, in UTF-8 bytes: the key of HMAC-SHA256. */
+    public static final int MIN_JWT_SECRET_BYTES = 32;
+
+    /** The secret the example configuration once carried: public, so it protects nothing. */
+    static final String EXAMPLE_JWT_SECRET = "wdc-store-jwt-s3cr3t-k3y-ch4ng3-1n-pr0duct10n";
+
+    /**
+     * Gives back {@code secret} when it can protect the tokens, the sessions and the mesh derived from it: at least
+     * {@value #MIN_JWT_SECRET_BYTES} bytes and not the example's text. Otherwise throws, saying how to make one.
+     */
+    public static String requireJwtSecret(String secret) {
+        var howTo = ": set [security] jwt.secret in config/application.local.toml, for example with the output of "
+                + "`openssl rand -hex 32`";
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("security.jwt.secret is not set" + howTo);
+        }
+        if (secret.equals(EXAMPLE_JWT_SECRET)) {
+            throw new IllegalStateException("security.jwt.secret is the example's, which is public" + howTo);
+        }
+        if (secret.getBytes(StandardCharsets.UTF_8).length < MIN_JWT_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "security.jwt.secret is shorter than " + MIN_JWT_SECRET_BYTES + " bytes" + howTo);
+        }
+        return secret;
     }
 
     /** Requests to {@code /api/auth} (challenge, login, refresh) per client address and minute; {@code 0} = no limit. */

@@ -23,6 +23,12 @@ public class AppConfigTest {
     }
 
     @Test
+    public void aByteOrderMarkAtTheStart_isNotPartOfTheFirstKey() throws IOException {
+        var config = of("\uFEFFname = \"store\"\n");
+        assertEquals("store", config.get("name"));
+    }
+
+    @Test
     public void listOnOneLine() throws IOException {
         var config = of("""
                 [cluster]

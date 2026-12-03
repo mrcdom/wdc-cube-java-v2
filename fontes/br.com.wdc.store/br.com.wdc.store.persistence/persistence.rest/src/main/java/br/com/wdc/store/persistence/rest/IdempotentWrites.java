@@ -1,6 +1,9 @@
 package br.com.wdc.store.persistence.rest;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -20,8 +23,14 @@ import io.javalin.http.Handler;
  * A client sends each call with an id of its own ({@value #HEADER}). An HTTP client may send a call again by itself —
  * a browser does, when the connection it reused drops before the response — and the server may have carried the first
  * one out: the write would be made twice. Here the answer of a write that succeeded is kept, for its requester (the
- * remote transactions' owner key) and its id, for {@link #RETENTION_MS}: the same call again gets that answer, and is
- * not carried out. One that comes while the first is still running waits for it.
+ * remote transactions' owner key), its id, its method and its address, for {@link #RETENTION_MS}: the same call again
+ * gets that answer, and is not carried out. One that comes while the first is still running waits for it.
+ * </p>
+ *
+ * <p>
+ * The address is the one the client sent: the request's path, not the route's pattern, with the query string. The same
+ * id on another method, path or query string is another call, and is carried out: the contract asks for an id per
+ * call, and a client that breaks it sees both writes made instead of one silently skipped.
  * </p>
  *
  * <p>
@@ -47,6 +56,8 @@ final class IdempotentWrites {
     static final long WAIT_MS = 30_000L;
     /** The longest id accepted (a UUID has 36 characters). */
     static final int MAX_ID_LENGTH = 64;
+    /** A call ({@code <METHOD> <address>}) longer than this enters the key by its SHA-256, to keep the keys bounded. */
+    static final int MAX_CALL_LENGTH = 256;
 
     static final IdempotentWrites INSTANCE = new IdempotentWrites();
 
@@ -62,7 +73,10 @@ final class IdempotentWrites {
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
     private final AtomicLong lastSweep = new AtomicLong();
 
-    /** Runs {@code write} for the request, unless the same request (requester and id) already ran or is running. */
+    /**
+     * Runs {@code write} for the request, unless the same request (requester, id, method and address) already ran or is
+     * running.
+     */
     void run(Context ctx, String ownerKey, Handler write) throws Exception {
         var requestId = ctx.header(HEADER);
         if (requestId == null || requestId.isBlank() || ownerKey == null) {
@@ -73,7 +87,7 @@ final class IdempotentWrites {
             throw new InvalidRequestException(HEADER + " longer than " + MAX_ID_LENGTH + " characters");
         }
         sweep();
-        var key = ownerKey + "\n" + requestId.trim();
+        var key = ownerKey + "\n" + requestId.trim() + "\n" + callOf(ctx);
         while (true) {
             var mine = new Entry();
             var first = entries.putIfAbsent(key, mine);
@@ -92,6 +106,23 @@ final class IdempotentWrites {
             }
             // the first one failed and left nothing behind: this one is carried out
             entries.remove(key, first);
+        }
+    }
+
+    /** What the request asks for: its method and the address as the client sent it. */
+    static String callOf(Context ctx) {
+        var query = ctx.queryString();
+        var call = ctx.method()
+                .name() + " " + ctx.path() + (query == null || query.isEmpty() ? "" : "?" + query);
+        if (call.length() <= MAX_CALL_LENGTH) {
+            return call;
+        }
+        try {
+            return "sha256:" + HexFormat.of()
+                    .formatHex(MessageDigest.getInstance("SHA-256")
+                            .digest(call.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException cannotHappen) {
+            throw new IllegalStateException(cannotHappen);
         }
     }
 

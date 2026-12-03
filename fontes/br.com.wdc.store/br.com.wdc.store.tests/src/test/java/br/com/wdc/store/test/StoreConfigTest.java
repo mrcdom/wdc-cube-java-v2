@@ -64,4 +64,15 @@ public class StoreConfigTest {
         var e = assertThrows(IllegalStateException.class, () -> StoreConfig.Internals.load(empty));
         assertTrue(e.getMessage(), e.getMessage().contains("application.toml"));
     }
+
+    @Test
+    public void aJwtSecret_mustBeLongEnough_andNotTheExamples() {
+        assertThrows(IllegalStateException.class, () -> StoreConfig.requireJwtSecret(null));
+        assertThrows(IllegalStateException.class, () -> StoreConfig.requireJwtSecret("  "));
+        assertThrows(IllegalStateException.class, () -> StoreConfig.requireJwtSecret("x".repeat(31)));
+        assertThrows(IllegalStateException.class,
+                () -> StoreConfig.requireJwtSecret("wdc-store-jwt-s3cr3t-k3y-ch4ng3-1n-pr0duct10n"));
+        var secret = "x".repeat(StoreConfig.MIN_JWT_SECRET_BYTES);
+        assertEquals(secret, StoreConfig.requireJwtSecret(secret));
+    }
 }

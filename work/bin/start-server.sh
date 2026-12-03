@@ -38,6 +38,23 @@ if [ ! -f "$JAR_FILE" ]; then
     cd "$WORK_DIR"
 fi
 
+# The JWT secret: none in the configuration (the committed file carries none), a random one goes to the local file,
+# not committed, inside its [security] table (or a new one), so that a restart keeps the sessions and tokens made before
+LOCAL_TOML="$WORK_DIR/config/application.local.toml"
+if ! grep -qsE '^[[:space:]]*jwt\.secret[[:space:]]*=' "$WORK_DIR/config/application.toml" "$LOCAL_TOML"; then
+    SECRET_LINES="# JWT secret, generated on the first start; every instance of a mesh has the same one
+jwt.secret = \"$(openssl rand -hex 32)\""
+    touch "$LOCAL_TOML"
+    if grep -qE '^\[security\][[:space:]]*$' "$LOCAL_TOML"; then
+        SECRET_LINES="$SECRET_LINES" awk '{ print } /^\[security\][[:space:]]*$/ && !done { print ENVIRON["SECRET_LINES"]; done = 1 }' \
+            "$LOCAL_TOML" > "$LOCAL_TOML.new"
+        mv "$LOCAL_TOML.new" "$LOCAL_TOML"
+    else
+        printf '\n[security]\n%s\n' "$SECRET_LINES" >> "$LOCAL_TOML"
+    fi
+    echo "No security.jwt.secret was set: a new one was written to $LOCAL_TOML"
+fi
+
 # Get port from argument or environment variable or default
 PORT="${1:-${SERVER_PORT:-8080}}"
 

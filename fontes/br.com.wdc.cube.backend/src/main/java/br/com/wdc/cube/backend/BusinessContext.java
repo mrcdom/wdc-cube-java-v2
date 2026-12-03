@@ -107,13 +107,12 @@ public class BusinessContext {
 
             var jwtSecret = StoreConfig.getJwtSecret();
             var insecure = config.getBoolean("security.insecure", false);
-            if ((jwtSecret == null || jwtSecret.isBlank()) && !insecure) {
-                // without the secret there is no sign-in and no data policy: the API would serve anyone everything
-                throw new IllegalStateException("security.jwt.secret is not set: the REST API would answer without "
-                        + "authentication. Set it, or set security.insecure = true for a local run only");
-            }
             if (insecure && (jwtSecret == null || jwtSecret.isBlank())) {
                 LOG.warn("security.insecure: the REST API answers without authentication or data policy");
+            } else {
+                // without the secret there is no sign-in and no data policy: the API would serve anyone everything;
+                // with a weak one, anyone could make tokens (security.insecure = true lifts this for a local run only)
+                StoreConfig.requireJwtSecret(jwtSecret);
             }
             this.peers = config.getList("cluster.peers");
             var cluster = createCluster(jwtSecret, cleanUp);

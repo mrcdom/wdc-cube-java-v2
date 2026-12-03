@@ -1,0 +1,7 @@
+# Runtime data
+data/
+log/
+temp/
+
+# Local overrides with secrets (passwords, tokens): never commit
+config/application.local.toml

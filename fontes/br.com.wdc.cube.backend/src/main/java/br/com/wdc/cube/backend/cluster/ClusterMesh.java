@@ -447,9 +447,13 @@ public final class ClusterMesh implements AutoCloseable {
                             .buildAsync(uri, connection)
                             .get(timing.handshake().toMillis(), TimeUnit.MILLISECONDS);
                     int code = endOf(connection);
-                    if (code == CLOSE_SELF) {
+                    if (connection.toItself) {
                         LOG.info("Cluster peer {} is this instance", uri);
                         return;
+                    }
+                    if (code == CLOSE_SELF) {
+                        // only a challenge sent here proves a connection to itself; the peer's word does not
+                        LOG.warn("Cluster peer {} says it has this instance's name ({}): trying again", uri, nodeId);
                     }
                     if (code == CLOSE_REFUSED) {
                         LOG.warn("Cluster peer {} refused this instance: is the secret the same?", uri);
@@ -463,6 +467,7 @@ public final class ClusterMesh implements AutoCloseable {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (Exception e) {
+                    connection.end(-1); // a socket that opens after this is closed as it opens
                     if (failures++ == 0) {
                         LOG.warn("Cluster peer {} not reachable, trying again: {}", uri,
                                 e.getCause() != null ? e.getCause() : e);
@@ -590,6 +595,8 @@ public final class ClusterMesh implements AutoCloseable {
         volatile long lastPong;
         volatile boolean wasReady;
         volatile String serverNode = "";
+        /** This end saw its own challenge come back: the peer's address is this instance. */
+        volatile boolean toItself;
 
         Connection(PeerLink link) {
             this.link = link;
@@ -606,7 +613,7 @@ public final class ClusterMesh implements AutoCloseable {
         @Override
         public void onOpen(WebSocket webSocket) {
             socket = webSocket;
-            if (link.current != this || link.stopped || closed) {
+            if (link.current != this || ended.isDone() || link.stopped || closed) {
                 // it opened after its link gave up on it (the connect timed out) or stopped: nobody would close it
                 webSocket.abort();
                 return;
@@ -640,7 +647,8 @@ public final class ClusterMesh implements AutoCloseable {
                 if (serverNode.equals(nodeId)) {
                     // the name proves nothing — before the proof anyone may claim it; the challenge does: only a
                     // connection to this very instance carries one it sent
-                    end(issuedHere(challengeOfPeer) ? CLOSE_SELF : -1);
+                    toItself = issuedHere(challengeOfPeer);
+                    end(toItself ? CLOSE_SELF : -1);
                     return;
                 }
                 var hello = json("protocol", PROTOCOL, "node", nodeId, "proof",

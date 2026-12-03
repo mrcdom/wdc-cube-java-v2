@@ -160,7 +160,7 @@ The store's policies (`persistence.rest.security`):
 | CUSTOMER | Its own user | Reads | Its own: reads, and creates a purchase with its items at once — no date (the server's) and no price; a stored purchase is a receipt: no line is added to it |
 | MANAGER | Its own user in full; the others by name, login masked | Reads and writes | Its own: reads |
 
-The backend does not start without `security.jwt.secret`: without it there would be no sign-in and no data policy, and the REST API would answer anyone everything. `security.insecure = true` lifts that for a local run only, and is logged.
+The backend does not start without `security.jwt.secret`: without it there would be no sign-in and no data policy, and the REST API would answer anyone everything. `security.insecure = true` lifts that for a local run only, and is logged. Nor does it start, nor the Vaadin application, with a secret shorter than 32 bytes, or with the text an example configuration once carried (`StoreConfig.requireJwtSecret`): the tokens, the sessions' keys and the mesh's key all derive from it. No committed configuration carries one; it is kept in `application.local.toml`, where `work/bin/start-server.sh` writes a random one on the first start.
 
 No grant reads a password: it is written when a user is created or changed, and never read back. A field no grant of any role reads is not returned even with security off, nor inside a relation (`purchase.user.password`).
 

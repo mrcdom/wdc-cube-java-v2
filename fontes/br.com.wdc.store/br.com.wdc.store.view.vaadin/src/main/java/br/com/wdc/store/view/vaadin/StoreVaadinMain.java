@@ -49,7 +49,7 @@ public class StoreVaadinMain {
             var config = StoreConfig.Internals.load(workDir);
             String jwtSecret;
             try {
-                jwtSecret = requireJwtSecret(StoreConfig.getJwtSecret());
+                jwtSecret = StoreConfig.requireJwtSecret(StoreConfig.getJwtSecret());
             } catch (IllegalStateException e) {
                 System.err.println(e.getMessage());
                 System.exit(2);
@@ -147,14 +147,6 @@ public class StoreVaadinMain {
     }
 
     /** The JWT secret of the configuration; the host does not start without one, as the backend does not. */
-    static String requireJwtSecret(String secret) {
-        if (secret == null || secret.isBlank()) {
-            throw new IllegalStateException(
-                    "security.jwt.secret is missing in config/application.toml: the sign-in needs it");
-        }
-        return secret;
-    }
-
     private static void deleteTree(Path root) {
         if (!Files.exists(root)) {
             return;

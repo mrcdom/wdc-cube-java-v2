@@ -1,12 +1,16 @@
 package br.com.wdc.store.persistence.impl.repository;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
 import org.junit.After;
 import org.junit.Test;
 
-/** An image read before a change is not kept after it: the read may have seen the old one. */
+/**
+ * An image read before a change is not kept after it: the read may have seen the old one. Past its size, the image
+ * least recently used goes.
+ */
 public class ProductImageCacheTest {
 
     @After
@@ -40,5 +44,18 @@ public class ProductImageCacheTest {
         ProductImageCache.changedAll();
         ProductImageCache.put(9L, new byte[] { 3 }, again);
         assertNull(ProductImageCache.get(9L));
+    }
+
+    @Test
+    public void pastItsSize_theLeastRecentlyUsedGoes() {
+        var generation = ProductImageCache.generation();
+        for (long id = 1; id <= ProductImageCache.MAX_SIZE; id++) {
+            ProductImageCache.put(id, new byte[] { 1 }, generation);
+        }
+        ProductImageCache.get(1L); // used again: now the least recently used is 2
+        ProductImageCache.put(1_000L, new byte[] { 2 }, generation);
+        assertNotNull(ProductImageCache.get(1_000L));
+        assertNotNull(ProductImageCache.get(1L));
+        assertNull(ProductImageCache.get(2L));
     }
 }

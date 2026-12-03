@@ -28,7 +28,7 @@ import br.com.wdc.store.test.util.ResetDatabaseRule;
 import br.com.wdc.store.test.util.TestEnvironment;
 
 /**
- * A write runs once per request id ({@code X-Request-Id}), however many times the request arrives — as when a browser
+ * A write runs once per request id ({@code X-Request-Id}), method and address, however many times the request arrives — as when a browser
  * sends a call again on its own after the connection it reused dropped — and a remote transaction is opened under the
  * id its client chose, so that a begin whose answer was lost can be rolled back by it.
  */
@@ -107,6 +107,19 @@ public class IdempotentWritesRestTest {
         var theirs = insert("idem-owner", newId(), request);
         assertNotEquals(mine.body(), theirs.body());
         assertEquals(2, count("idem-owner"));
+    }
+
+    @Test
+    public void theSameIdOnAnotherAddress_isAnotherWrite() throws Exception {
+        var client = newId();
+        var request = newId();
+        var body = "{\"name\":\"idem-address\",\"price\":1.5,\"description\":\"d\"}";
+        var first = post("/api/repo/product/insert", body, client, request, null);
+        var withQuery = post("/api/repo/product/insert?again=1", body, client, request, null);
+        assertEquals(2, first.status() / 100);
+        assertEquals(2, withQuery.status() / 100);
+        assertNotEquals(first.body(), withQuery.body());
+        assertEquals(2, count("idem-address"));
     }
 
     @Test
