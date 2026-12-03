@@ -41,6 +41,6 @@ A record is not edited once accepted, except to fix a mistake or a link. A decis
 | [0033](0033-one-remote-transaction-per-user-at-a-time.md) | One remote transaction per user at a time: the other begins wait their turn | Accepted |
 | [0034](0034-a-login-is-unique-whatever-its-case.md) | A login is unique whatever its case | Accepted |
 | [0035](0035-a-remote-view-follows-its-user.md) | A remote view follows its user | Accepted |
-| [0036](0036-the-row-cap-holds-for-collections.md) | The row cap holds for the collections of a row | Accepted |
+| [0036](0036-the-row-cap-holds-for-collections.md) | What a projection may ask is the repository's to say | Accepted |
 
 New record: copy the shape of an existing one (`# NNNN. <decision as a sentence>`, Date, Status, Context, Decision, Consequences, and Alternatives considered when there were real ones), take the next number, and add it to this table.

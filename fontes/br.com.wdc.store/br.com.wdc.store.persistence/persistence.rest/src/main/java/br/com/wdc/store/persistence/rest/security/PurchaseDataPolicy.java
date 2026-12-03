@@ -3,6 +3,7 @@ package br.com.wdc.store.persistence.rest.security;
 import java.util.List;
 import java.util.Set;
 
+import br.com.wdc.store.domain.purchase.PurchaseRepository;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.framework.domain.security.SecurityContext;
 import br.com.wdc.framework.domain.security.policy.DataPolicy;
@@ -115,7 +116,8 @@ public final class PurchaseDataPolicy {
                 .withBuyDate(PV.offsetDateTime)
                 .withUser(new User()
                         .withName(PV.str))
-                .withItems(PV.singletonList(PurchaseItemDataPolicy.defaultShape(), new PurchaseItemCriteria()));
+                .withItems(PV.singletonList(PurchaseItemDataPolicy.defaultShape(), new PurchaseItemCriteria())
+                        .withLimit(PurchaseRepository.MAX_ITEMS));
     }
 
     /** The fields each provisioned ordering sorts by; the tie-breaker is the key, which is not checked. */

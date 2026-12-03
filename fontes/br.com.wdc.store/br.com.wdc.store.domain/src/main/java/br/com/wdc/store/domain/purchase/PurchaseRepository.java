@@ -4,11 +4,19 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.framework.domain.repository.Repository;
+import br.com.wdc.framework.domain.repository.RowCap;
 import br.com.wdc.store.domain.user.User;
 
 public interface PurchaseRepository extends Repository<Purchase, PurchaseCriteria, Long> {
 
     AtomicReference<PurchaseRepository> BEAN = new AtomicReference<>();
+
+    /**
+     * The most items of a purchase one projection asks for. Nothing bounds how many items a purchase has, so its items
+     * are asked as a slice — {@code withLimit}, at most this, paged with {@code withOffset} — and a projection that asks
+     * for them without a limit is refused.
+     */
+    int MAX_ITEMS = RowCap.MAX_ROWS;
     
     @Override
     default Purchase newProjection() {

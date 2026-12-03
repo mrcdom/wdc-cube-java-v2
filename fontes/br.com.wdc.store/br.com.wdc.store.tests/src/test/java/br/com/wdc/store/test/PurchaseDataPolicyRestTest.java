@@ -262,7 +262,8 @@ public class PurchaseDataPolicyRestTest {
 
 		var purchase = jdoe.purchases().fetchById(jdoePurchaseId, new Purchase()
 				.withBuyDate(PV.offsetDateTime)
-				.withItems(PV.singletonList(item, new PurchaseItemCriteria())));
+				.withItems(PV.singletonList(item, new PurchaseItemCriteria())
+						.withLimit(10)));
 
 		assertEquals(1, purchase.items().size());
 		assertEquals("Italian Design Coffee Maker", purchase.items().get(0).product().name());

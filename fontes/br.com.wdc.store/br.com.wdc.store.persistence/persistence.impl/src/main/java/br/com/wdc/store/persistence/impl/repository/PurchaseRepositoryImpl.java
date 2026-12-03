@@ -77,16 +77,22 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
      * </p>
      */
     /**
-     * What a query that starts from the purchases must not be asked for: the items of a purchase do not bring the
-     * purchase's items again. An item's purchase is the way back of the purchase's items, so each of the N items would
-     * carry all N — and the way round could be followed again from there. Refusing the first turn leaves none. (The
-     * repository of items says the same of the queries that start from it.)
+     * What a query that starts from the purchases must not be asked for.
+     * <ul>
+     * <li>The items of a purchase without a limit: nothing bounds how many items a purchase has, so they are asked as a
+     * slice of at most {@link PurchaseRepository#MAX_ITEMS}, paged with its offset.</li>
+     * <li>The items of a purchase with the purchase's items again: an item's purchase is the way back of the
+     * purchase's items, so each of the N items would carry all N — and the way round could be followed again from
+     * there. Refusing the first turn leaves none. (The repository of items says the same of the queries that start
+     * from it.)</li>
+     * </ul>
      */
     private static void checkProjection(Purchase projection) {
         var items = projection.items();
         if (items == null) {
             return;
         }
+        RowCap.requireLimit(items, "items", PurchaseRepository.MAX_ITEMS);
         for (var item : items) {
             var purchase = item == null ? null : item.purchase();
             if (purchase != null && purchase.items() != null && !purchase.items()

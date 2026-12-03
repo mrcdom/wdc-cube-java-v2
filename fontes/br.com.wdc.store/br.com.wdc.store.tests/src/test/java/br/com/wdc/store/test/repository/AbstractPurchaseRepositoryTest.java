@@ -306,8 +306,12 @@ public abstract class AbstractPurchaseRepositoryTest {
 						.withId(pv.i64));
 	}
 
+	/** The items of the purchase as the projection slices them; with no limit of its own, the most a projection asks. */
 	private List<PurchaseItem> itemsOf(ProjectionList<PurchaseItem> items) {
 		var pv = ProjectionValues.INSTANCE;
+		if (items.getLimit() == null) {
+			items.withLimit(PurchaseRepository.MAX_ITEMS);
+		}
 		var purchase = repo().fetchById(DBReset.ADMIN_SECOND_PURCHASE_ID,
 				new Purchase()
 						.withId(pv.i64)
@@ -328,7 +332,7 @@ public abstract class AbstractPurchaseRepositoryTest {
 	}
 
 	@Test
-	public void collection_withoutOrderOrSlice_bringsEveryItem() {
+	public void collection_withoutOrder_bringsEveryItemWithinTheLimit() {
 		var items = ProjectionValues.INSTANCE.singletonList(itemProjection(), new PurchaseItemCriteria());
 		assertEquals(2, itemsOf(items).size());
 	}
