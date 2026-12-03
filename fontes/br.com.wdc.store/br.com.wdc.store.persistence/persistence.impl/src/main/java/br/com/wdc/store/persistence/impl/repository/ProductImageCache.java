@@ -1,6 +1,8 @@
 package br.com.wdc.store.persistence.impl.repository;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -9,7 +11,8 @@ import br.com.wdc.framework.commons.function.Registration;
 import br.com.wdc.framework.commons.log.Log;
 
 /**
- * The product images this instance already read, so that each one comes from the database once.
+ * The product images this instance already read, so that each one comes from the database once. It keeps at most
+ * {@value #MAX_SIZE}: past it, the one least recently used goes.
  *
  * <p>
  * {@link ProductRepositoryImpl} fills it only on reads outside a transaction, which see committed data, and drops an
@@ -25,9 +28,16 @@ public final class ProductImageCache {
 
     private static final Log LOG = Log.getLogger(ProductImageCache.class);
 
-    private static final int MAX_SIZE = 200;
+    static final int MAX_SIZE = 200;
 
-    private static final ConcurrentHashMap<Long, byte[]> IMAGES = new ConcurrentHashMap<>();
+    private static final Map<Long, byte[]> IMAGES = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, byte[]> eldest) {
+            return size() > MAX_SIZE;
+        }
+    });
 
     private static final CopyOnWriteArrayList<Consumer<Long>> LISTENERS = new CopyOnWriteArrayList<>();
 
@@ -74,7 +84,7 @@ public final class ProductImageCache {
 
     /** Keeps the image read, unless a drop came after {@code generation} — then what was read may be the old one. */
     static void put(Long productId, byte[] image, long generation) {
-        if (image == null || IMAGES.size() >= MAX_SIZE || DROPS.get() != generation) {
+        if (image == null || DROPS.get() != generation) {
             return;
         }
         IMAGES.put(productId, image);

@@ -187,6 +187,27 @@ public class ClusterMeshTest {
         }
     }
 
+    /**
+     * Whatever answers at a peer's address with the code an instance uses for a connection to itself, before any
+     * proof, does not stop the link: only a challenge sent here, coming back, proves the address is this instance.
+     */
+    @Test
+    public void aCloseSayingSelf_fromAnotherEnd_doesNotStopTheLink() throws InterruptedException {
+        var opened = new AtomicInteger();
+        var impostor = Javalin.create(config -> config.routes.ws(ClusterMesh.PATH, ws -> ws.onConnect(ctx -> {
+            opened.incrementAndGet();
+            ctx.closeSession(ClusterMesh.CLOSE_SELF, "self");
+        })))
+                .start("127.0.0.1", 0);
+        try {
+            var a = node();
+            a.mesh.start(List.of("ws://127.0.0.1:" + impostor.port()));
+            waitFor("tried again after the close", () -> opened.get() >= 3);
+        } finally {
+            impostor.stop();
+        }
+    }
+
     /** A connection to an instance that never proves the key is closed by it after the handshake time. */
     @Test
     public void aConnectionThatNeverProvesTheKey_isClosed() throws Exception {

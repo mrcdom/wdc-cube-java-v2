@@ -105,9 +105,11 @@ cors.allowCredentials = true
 sessionTtlSeconds = 0
 
 [security]
-# JWT secret for API authentication (RepositoryApiRoutes). Required: without it the backend does not start, unless
-# `insecure = true` is set as well — then the API answers without authentication or data policy (a local run only).
-jwt.secret = "wdc-store-jwt-s3cr3t-k3y-ch4ng3-1n-pr0duct10n"
+# JWT secret for API authentication (RepositoryApiRoutes): at least 32 bytes. Required: without it the backend does
+# not start, unless `insecure = true` is set as well — then the API answers without authentication or data policy (a
+# local run only). Keep it in application.local.toml, never here: work/bin/start-server.sh writes a random one there on
+# the first start. Every instance of a mesh has the same one.
+# jwt.secret = "<the output of: openssl rand -hex 32>"
 # Requests to /api/auth (challenge, login, refresh) per client address and minute; 0 = no limit (default: 60).
 # Behind a proxy every client is the proxy's address: limit per address at the proxy instead.
 # auth.requestsPerMinute = 60

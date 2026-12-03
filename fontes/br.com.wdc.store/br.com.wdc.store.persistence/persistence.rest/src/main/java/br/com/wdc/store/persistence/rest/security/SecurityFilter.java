@@ -9,7 +9,7 @@ import io.javalin.http.Context;
  * HTTP security filter for the {@code /api/repo/**} endpoints.
  * <p>
  * Extracts the Bearer token, delegates validation to the {@link AuthenticationService}, and populates the
- * {@link SecurityContextHolder} for the current request.
+ * {@link SecurityContext#CURRENT} for the current request.
  */
 public final class SecurityFilter {
 

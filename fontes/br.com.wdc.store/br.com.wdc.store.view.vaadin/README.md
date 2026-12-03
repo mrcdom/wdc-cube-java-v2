@@ -162,6 +162,12 @@ java -jar target/br.com.wdc.store.view.vaadin-1.0.0.jar --workdir=work
 
 Or via the IDE, running `StoreVaadinMain` with the program argument `--workdir=work` (relative to the module).
 
+It does not start without `[security] jwt.secret` either, at least 32 bytes. No committed file carries one: put it in `work/config/application.local.toml`, which is not committed:
+
+```bash
+printf '[security]\njwt.secret = "%s"\n' "$(openssl rand -hex 32)" >> work/config/application.local.toml
+```
+
 Open: **http://localhost:8090** (default of `server.port`)
 
 ## Configuration

@@ -153,6 +153,9 @@ public final class AppConfig {
     static Map<String, String> parseToml(String content) {
         var result = new LinkedHashMap<String, String>();
         var currentSection = "";
+        if (content.startsWith("\uFEFF")) {
+            content = content.substring(1); // the byte order mark some editors put at the start of a UTF-8 file
+        }
 
         for (var rawLine : content.split("\n")) {
             var line = rawLine.strip();

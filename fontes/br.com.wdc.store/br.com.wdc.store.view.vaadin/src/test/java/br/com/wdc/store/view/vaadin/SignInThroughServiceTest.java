@@ -18,6 +18,7 @@ import br.com.wdc.framework.commons.util.Defer;
 import br.com.wdc.framework.domain.security.AuthenticationService;
 import br.com.wdc.framework.domain.security.CryptoProvider;
 import br.com.wdc.framework.domain.security.JceCryptoProvider;
+import br.com.wdc.store.domain.StoreConfig;
 import br.com.wdc.store.persistence.impl.StoreRepositoryBootstrap;
 import br.com.wdc.store.presentation.presenter.open.login.calls.CredentialsCheck;
 import br.com.wdc.store.scripts.sgbd.DBCreate;
@@ -54,8 +55,8 @@ public class SignInThroughServiceTest {
             executor.shutdownNow();
             ScheduledExecutor.BEAN.set(null);
         });
-        StoreRepositoryBootstrap.initializeSecurity(StoreVaadinMain.requireJwtSecret("vaadin-test-jwt-secret"),
-                cleanUp);
+        var secret = StoreConfig.requireJwtSecret("vaadin-test-jwt-secret-of-the-sign-in-test");
+        StoreRepositoryBootstrap.initializeSecurity(secret, cleanUp);
     }
 
     @AfterClass

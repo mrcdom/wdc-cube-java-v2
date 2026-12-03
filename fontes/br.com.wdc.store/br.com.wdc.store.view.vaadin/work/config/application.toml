@@ -33,6 +33,6 @@
 # port = 8090
 
 [security]
-# JWT secret of the sign-in sessions and the remember-me tokens; the application does not start without it.
-# Change this in production.
-jwt.secret = "wdc-store-jwt-s3cr3t-k3y-ch4ng3-1n-pr0duct10n"
+# JWT secret of the sign-in sessions and the remember-me tokens, at least 32 bytes; the application does not start
+# without it. Keep it in application.local.toml (not committed), never here.
+# jwt.secret = "<the output of: openssl rand -hex 32>"
