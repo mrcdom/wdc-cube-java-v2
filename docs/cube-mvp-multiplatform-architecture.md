@@ -190,7 +190,7 @@ The name "Cube" reflects the third dimension of the architecture: besides the Pr
 
 ### The Presenter
 
-Every navigable Presenter extends `AbstractCubePresenter<StoreApplication>`. Its Scope lives in its own file, next to it:
+Every navigable Presenter extends `AbstractCubePresenter<StoreApplication, XxxScope>` and is made with its Scope, which lives in its own file, next to it:
 
 ```java
 // CartScope.java — the scope, read by the view for rendering. Each observed field is a Prop:
@@ -215,15 +215,13 @@ public class CartScope extends Scope {
 ```
 
 ```java
-public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
-
-    // bind: the presenter is notified when a scope prop changes
-    public final CartScope scope = bind(new CartScope());
+public class CartPresenter extends AbstractCubePresenter<StoreApplication, CartScope> {
 
     private ScopeSlot ownerSlot;
 
     public CartPresenter(StoreApplication app) {
-        super(app);
+        // made with its scope (the base's `scope`, typed): bound to the application from the first line
+        super(app, new CartScope());
         // Bound once; the guard sends unhandled failures to the app and republishes the address at the end
         // With an event code: the scope's skeleton dispatches event 1 from a remote client to it
         this.scope.onBuy = action(1, this::buy);
@@ -251,7 +249,7 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
 
 The Presenter never creates nor releases a view: it only feeds the scope and hands it to the parent through the slot. `framework.cube` has no view concept at all — the view belongs to the rendering technology, which keeps its own catalog (scope class → view factory) and map of live views; its `viewOf(scope)` creates the view the first time it is requested and installs it as the scope's updater (`scope.setUpdater(...)`), without the Presenter knowing which UI technology is in use. The scope's static `CLASS_ID` is the bridge protocol classId, and the remote skeleton belongs to the scope (`scope.skeleton(CLASS_ID)`), which dispatches each event to the action bound with that code.
 
-Every Presenter is navigable (`AbstractCubePresenter<A>`, managed by the navigation engine). A piece of the screen that does not need its own navigation — such as the products and purchases panels of the Home — **does not get a Presenter**: it is a **smaller scope**, declared as a public static inner class of the scope of whoever shows it:
+Every Presenter is navigable (`AbstractCubePresenter<A, S>`, managed by the navigation engine). A piece of the screen that does not need its own navigation — such as the products and purchases panels of the Home — **does not get a Presenter**: it is a **smaller scope**, declared as a public static inner class of the scope of whoever shows it:
 
 ```java
 public class HomeScope extends Scope {
@@ -394,9 +392,9 @@ classDiagram
         +publishParameters(intent)
     }
 
-    class AbstractCubePresenter~A~ {
+    class AbstractCubePresenter~A, S~ {
         +app: A
-        #bind(scope) Scope
+        +scope: S
         +scope() Scope
         +update()
     }
@@ -445,7 +443,7 @@ classDiagram
     CubeApplication --> AbstractCubePresenter : holds
 ```
 
-The application is a graph of `AbstractCubePresenter` instances. Each instance knows only its own Scope (the `scope` field, bound with `bind`). There is no view in the diagram on purpose: the view of each Scope is created by the rendering technology, from its own catalog, the first time it is requested, and it reaches the Scope only through the updater it installs (`setUpdater`, taken back with `clearUpdater`). The Presenter never references a view.
+The application is a graph of `AbstractCubePresenter` instances. Each instance knows only its own Scope (the `scope` field, given when it is made: `super(app, new CartScope())`). There is no view in the diagram on purpose: the view of each Scope is created by the rendering technology, from its own catalog, the first time it is requested, and it reaches the Scope only through the updater it installs (`setUpdater`, taken back with `clearUpdater`). The Presenter never references a view.
 
 ---
 

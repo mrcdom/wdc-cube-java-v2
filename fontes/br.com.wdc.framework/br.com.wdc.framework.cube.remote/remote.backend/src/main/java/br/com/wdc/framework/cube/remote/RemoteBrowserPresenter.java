@@ -8,7 +8,6 @@ import org.apache.commons.lang3.StringUtils;
 
 import br.com.wdc.framework.commons.function.ThrowingRunnable;
 import br.com.wdc.framework.commons.log.Log;
-import br.com.wdc.framework.cube.AbstractCubePresenter;
 import br.com.wdc.framework.cube.AbstractPresenter;
 import br.com.wdc.framework.cube.Action;
 import br.com.wdc.framework.cube.ActionOf;
@@ -25,7 +24,7 @@ import br.com.wdc.framework.cube.Scope;
  * the one instance id every client knows ({@link #BROWSER_VSID}); its scope holds the root presenter's scope, whose
  * view is made when the browser's scope is written.
  */
-public class RemoteBrowserPresenter extends AbstractPresenter<CubeApplication> {
+public class RemoteBrowserPresenter extends AbstractPresenter<CubeApplication, RemoteBrowserPresenter.BrowserScope> {
 
     /** The alert of an unexpected error; its argument, when present, is the cause's message. */
     public static final int ALERT_UNEXPECTED_ERROR = -1;
@@ -54,14 +53,13 @@ public class RemoteBrowserPresenter extends AbstractPresenter<CubeApplication> {
     public static final String BROWSER_VSID = BrowserScope.CLASS_ID + ":0";
 
     public final RemoteApplication remoteApp;
-    public final BrowserScope scope = bind(new BrowserScope());
 
     private final RemoteViewImpl view;
     private ThrowingRunnable alertAction = ThrowingRunnable.noop();
 
     /** @param app the remote application, which is also the {@link CubeApplication} */
     public RemoteBrowserPresenter(RemoteApplication app) {
-        super((CubeApplication) app);
+        super((CubeApplication) app, new BrowserScope());
         this.remoteApp = app;
 
         this.scope.onAlertOk = action(1, this::alertOk);
@@ -77,7 +75,7 @@ public class RemoteBrowserPresenter extends AbstractPresenter<CubeApplication> {
     @Override
     public void commitComputedState() {
         var rootPresenter = this.remoteApp.getRootPresenter();
-        this.scope.content.set(rootPresenter instanceof AbstractCubePresenter<?> acp ? acp.scope() : null);
+        this.scope.content.set(rootPresenter != null ? rootPresenter.scope() : null);
     }
 
     /** Lets go of the client's views: the browser's, and with it every view it refers to. */

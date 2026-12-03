@@ -18,13 +18,16 @@ public class PropTest {
         public final Prop<List<String>> lines = prop(List.of());
     }
 
-    static class CounterPresenter extends AbstractCubePresenter<CubePlaceTest.TestApp> {
+    static class CounterPresenter extends AbstractCubePresenter<CubePlaceTest.TestApp, CounterScope> {
 
-        final CounterScope scope = bind(new CounterScope());
         int updates;
 
         CounterPresenter() {
-            super(new CubePlaceTest.TestApp());
+            this(new CounterScope());
+        }
+
+        CounterPresenter(CounterScope scope) {
+            super(new CubePlaceTest.TestApp(), scope);
             // What a rendering technology does when it starts drawing the scope
             scope.setUpdater(() -> updates++);
         }
@@ -81,9 +84,10 @@ public class PropTest {
     }
 
     @Test
-    public void bindReturnsTheSameScope() {
+    public void aPresenter_showsTheScopeItIsMadeWith() {
         var scope = new CounterScope();
-        var p = new CounterPresenter();
-        assertSame(scope, p.bind(scope));
+        var p = new CounterPresenter(scope);
+        assertSame(scope, p.scope);
+        assertSame(scope, p.scope());
     }
 }

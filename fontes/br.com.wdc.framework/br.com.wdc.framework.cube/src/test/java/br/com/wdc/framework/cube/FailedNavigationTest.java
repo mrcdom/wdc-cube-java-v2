@@ -84,15 +84,28 @@ public class FailedNavigationTest {
         }
     }
 
-    static class Presenter extends AbstractCubePresenter<App> {
+    /** What every presenter of these places does: it logs what it is asked, and whether it was released. */
+    static class Logged<S extends Scope> extends AbstractCubePresenter<App, S> {
 
         final String name;
-        final PageScope scope = bind(new PageScope());
         boolean released;
 
-        Presenter(App app, String name) {
-            super(app);
+        Logged(App app, String name, S scope) {
+            super(app, scope);
             this.name = name;
+        }
+
+        @Override
+        public void release() {
+            released = true;
+            app.log.add(name + "-");
+        }
+    }
+
+    static class Presenter extends Logged<PageScope> {
+
+        Presenter(App app, String name) {
+            super(app, name, new PageScope());
         }
 
         @Override
@@ -103,19 +116,13 @@ public class FailedNavigationTest {
             }
             return true;
         }
-
-        @Override
-        public void release() {
-            released = true;
-            app.log.add(name + "-");
-        }
     }
 
-    static final class RootPresenter extends Presenter {
+    static final class RootPresenter extends Logged<RootScope> {
 
         RootPresenter(App app) {
-            super(app, "root");
-            app.root = bind(new RootScope());
+            super(app, "root", new RootScope());
+            app.root = this.scope;
         }
 
         @Override
@@ -213,7 +220,7 @@ public class FailedNavigationTest {
     private static void assertLive(App app, CubePlace... places) {
         assertEquals(places.length, app.presenterMap.size());
         for (var place : places) {
-            assertFalse(place + " released while live", presenterAt(app, place).released);
+            assertFalse(place + " released while live", ((Logged<?>) app.presenterMap.get(place.getId())).released);
         }
     }
 

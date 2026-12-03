@@ -122,7 +122,7 @@ graph TD
 
 | What | How | Use |
 |------|------|-----|
-| **Presenter** | `AbstractCubePresenter<StoreApplication>`, managed by navigation via `applyParameters` | Places with their keys class (`XxxKeys`) |
+| **Presenter** | `AbstractCubePresenter<StoreApplication, XxxScope>`, made with its scope, managed by navigation via `applyParameters` | Places with their keys class (`XxxKeys`) |
 | **Segment** | inner scope (`HomeScope.ProductsPanelScope`), actions bound by the presenter, view from each rendering technology's catalog, requested by the parent's view while it draws | Panels embedded in Home: no presenter of their own |
 
 ## Module Components
@@ -154,8 +154,13 @@ public class ProductScope extends Scope {
     public final Prop<Message> errorMessage = prop();
 }
 
-// in ProductPresenter
-public final ProductScope scope = bind(new ProductScope());
+// ProductPresenter is made with it
+public class ProductPresenter extends AbstractCubePresenter<StoreApplication, ProductScope> {
+    public ProductPresenter(StoreApplication app) {
+        super(app, new ProductScope());
+        ...
+    }
+}
 ```
 
 **Changing something inside an already-assigned value** (an item of a list) does not go through the prop: in that case, either assign a new value or call `this.update()`. A notice that may repeat with the same text carries a counter instead: `RootPresenter.alertUnexpectedError` increments `RootScope.errorSeq`, and the view shows the unexpected error as a toast whenever the count changes. A list whose items change gets one row scope per item instead (`CartScope.CartItemScope`, reconciled by `CartPresenter.syncRows`), so only the changed row redraws.
@@ -261,23 +266,21 @@ graph TD
 ### Presenter pattern
 
 ```java
-public class XxxPresenter extends AbstractCubePresenter<StoreApplication> {
+public class XxxPresenter extends AbstractCubePresenter<StoreApplication, XxxScope> {
 
     // 1. Logger
     private static final Log LOG = Log.getLogger(XxxPresenter.class);
 
-    // 2. Public scope — XxxScope lives in XxxScope.java, alongside (observed fields are Props; serialization via reflection) (bind: the scope shares the presenter's events)
-    public final XxxScope scope = bind(new XxxScope());
-
-    // 3. Internal fields
+    // 2. Internal fields — the scope is the base's `scope`, typed XxxScope (it lives in XxxScope.java, alongside;
+    //    observed fields are Props; serialization via reflection)
     private ScopeSlot ownerSlot;
 
-    // 4. Constructor (binds the scope's actions with their bridge event codes)
-    public XxxPresenter(StoreApplication app) { super(app); }
+    // 3. Constructor: made with its scope, then binds the scope's actions with their bridge event codes
+    public XxxPresenter(StoreApplication app) { super(app, new XxxScope()); }
 
-    // 5. Cube API (applyParameters — ends with ownerSlot.setScope(this.scope) —, publishParameters)
-    // 6. User Actions (onXxx)
-    // 7. Messages (alertXxx, errorXxx)
+    // 4. Cube API (applyParameters — ends with ownerSlot.setScope(this.scope) —, publishParameters)
+    // 5. User Actions (onXxx)
+    // 6. Messages (alertXxx, errorXxx)
 }
 ```
 

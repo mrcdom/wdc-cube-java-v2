@@ -2,11 +2,16 @@ package br.com.wdc.store.presentation.presenter.open;
 
 import br.com.wdc.framework.cube.CubeIntent;
 import br.com.wdc.framework.cube.CubePresenter;
+import br.com.wdc.framework.cube.EmptyScope;
+import br.com.wdc.framework.cube.Scope;
 import br.com.wdc.store.presentation.StoreApplication;
 import br.com.wdc.store.presentation.presenter.open.login.LoginKeys;
 import br.com.wdc.store.presentation.presenter.restricted.RestrictedKeys;
 
 public class OpenPresenter implements CubePresenter {
+
+	/** Shows nothing of its own: its scope has no props. */
+	private final EmptyScope scope = new EmptyScope();
 	
 	public final StoreApplication app;
 	
@@ -37,4 +42,8 @@ public class OpenPresenter implements CubePresenter {
 		// NOOP
 	}
 
+	@Override
+	public Scope scope() {
+		return this.scope;
+	}
 }

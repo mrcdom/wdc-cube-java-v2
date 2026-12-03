@@ -21,7 +21,7 @@ import br.com.wdc.store.presentation.presenter.restricted.cart.calls.ProductPric
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 import br.com.wdc.store.presentation.presenter.restricted.receipt.ReceiptKeys;
 
-public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
+public class CartPresenter extends AbstractCubePresenter<StoreApplication, CartScope> {
 
     // :: Private Class Fields
 
@@ -29,7 +29,6 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Public Instance Fields
 
-    public final CartScope scope = bind(new CartScope());
 
     // :: Internal Instance Fields
 
@@ -43,7 +42,7 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
     // :: Constructor
 
     public CartPresenter(StoreApplication app) {
-        super(app);
+        super(app, new CartScope());
         this.cart = app.getCart();
         this.scope.onBuy = action(1, this::buy);
         // Codes 2 and 4 were the rows' before they had views of their own: now each row has its actions

@@ -2,7 +2,6 @@ package br.com.wdc.store.view.swt;
 
 import java.util.Collection;
 
-import br.com.wdc.framework.cube.AbstractPresenter;
 import br.com.wdc.framework.cube.PresenterBase;
 import br.com.wdc.framework.cube.Scope;
 
@@ -26,7 +25,7 @@ public final class LiveScopes {
             top = top.owner();
         }
         for (var presenter : presenters) {
-            if (presenter instanceof AbstractPresenter<?> bound && bound.scope() == top) {
+            if (presenter.scope() == top) {
                 return true;
             }
         }

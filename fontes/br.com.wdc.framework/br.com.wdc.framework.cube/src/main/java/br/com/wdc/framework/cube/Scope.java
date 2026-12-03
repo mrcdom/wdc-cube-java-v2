@@ -30,7 +30,7 @@ public abstract class Scope {
     /** The scope that holds this one, when it adopted it: who is told of a change while nothing draws this one. */
     private volatile Scope owner;
 
-    /** The application of the presenter that bound this scope ({@link AbstractPresenter#bind}). */
+    /** The application of the presenter made with this scope ({@link AbstractPresenter}). */
     private volatile CubeApplication app;
 
     /** The actions a remote client fires on this scope, by event code (a presenter's scope shares the presenter's). */
@@ -97,7 +97,7 @@ public abstract class Scope {
         }
     }
 
-    /** The presenter that binds this scope belongs to this application. */
+    /** The presenter made with this scope belongs to this application. */
     final void attach(CubeApplication app) {
         this.app = app;
     }
@@ -118,7 +118,7 @@ public abstract class Scope {
         return null;
     }
 
-    /** The presenter that binds this scope keeps the actions it binds with a code: the scope's skeleton sees them. */
+    /** The presenter made with this scope keeps the actions it binds with a code: the scope's skeleton sees them. */
     final void shareEvents(Map<Integer, Consumer<Map<String, Object>>> presenterEvents) {
         presenterEvents.putAll(this.events);
         this.events = presenterEvents;

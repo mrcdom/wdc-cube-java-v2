@@ -46,8 +46,8 @@ graph LR
 |-----------------|----------------|
 | `CubeApplication` | App singleton — keeps the map of presenters and attributes, coordinates navigation |
 | `CubePresenter` | Contract for presenters managed by navigation |
-| `AbstractPresenter<A>` | Common base — app, `bind(scope)` (binds the scope; it then shares the presenter's event map), `scope()`, `update()` (requests a redraw of the scope) and the stored actions (`action`, `actionOf`, `actionOf2`, with or without an event code). The presenter only makes scopes: it never creates nor releases a view |
-| `AbstractCubePresenter<A>` | Presenter of a place — `applyParameters`/`publishParameters`; knows no view: it hands the scope to the parent's slot |
+| `AbstractPresenter<A, S>` | Common base — app, the scope it is made with (`super(app, new XxxScope())`: bound to the application, it shares the presenter's event map; `scope`, never null), `update()` (requests a redraw of the scope) and the stored actions (`action`, `actionOf`, `actionOf2`, with or without an event code). The presenter only makes scopes: it never creates nor releases a view |
+| `AbstractCubePresenter<A, S>` | Presenter of a place — `applyParameters`/`publishParameters`; knows no view: it hands the scope to the parent's slot |
 | `ScopeSlot` | Where a child presenter shows up in the parent: `setScope(scope)` puts the child's scope into a `Prop<Scope>` of the parent (`content`). Travels in the intent (`CubeIntent.setSlot/getSlot`) |
 | `CubePlace` | Node of the place tree — name (unique in the tree), parent, path, presenter factory; the id grows with depth |
 | `CubeIntent` | Encapsulates the destination (place) + typed parameters (query-string parsing) |

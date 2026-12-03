@@ -85,6 +85,10 @@ public class CubeNavigation<T extends CubeApplication> {
                 }
                 if (presenter == null) {
                     var newPresenter = place.createPresenter(this.app);
+                    // bound by an AbstractPresenter when it is made; bound here too for one that implements
+                    // CubePresenter itself
+                    newPresenter.scope()
+                            .attach(this.app);
                     newPresenterMap.put(place.getId(), newPresenter);
                     holder.presenter = newPresenter;
                     holder.initialize = true;
