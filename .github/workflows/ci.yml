@@ -64,12 +64,21 @@ jobs:
         working-directory: fontes/br.com.wdc.store/br.com.wdc.store.view.remote/remote.shell.flutter/flutter.commons
         run: flutter test
 
-      # the Codename One module has its own Maven wrapper, which downloads Maven: kept between runs, so a download that
-      # fails does not fail the build
+      # the Codename One module has its own Maven wrapper, which downloads Maven: kept between runs, and asked for a few
+      # times when not there yet — the download is refused now and then, right after the reactor's own downloads
       - uses: actions/cache@v4
         with:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
+
+      - name: Codename One's Maven
+        working-directory: fontes/br.com.wdc.store/br.com.wdc.store.view.remote/remote.shell.cn1
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./mvnw --version && exit 0
+            sleep $((attempt * 15))
+          done
+          exit 1
 
       # Codename One's CSS compiler draws in an AWT window: xvfb gives it a display
       - name: Codename One tests
