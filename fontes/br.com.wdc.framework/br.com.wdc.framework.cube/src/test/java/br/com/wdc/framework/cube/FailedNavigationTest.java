@@ -29,6 +29,12 @@ public class FailedNavigationTest {
 
     static final class PageScope extends Scope {
         final Prop<String> shown = prop("");
+        final Prop<Scope> panel = prop();
+    }
+
+    /** A segment of the home: no presenter binds it, it reaches the application through the scope that holds it. */
+    static final class PanelScope extends Scope {
+        final Prop<String> title = prop("");
     }
 
     static final class App extends CubeApplication {
@@ -40,6 +46,8 @@ public class FailedNavigationTest {
         int detailFailures;
         Error homeError;
         boolean loop;
+        /** Another application, whose scope the home changes while it opens (as on the same thread). */
+        App other;
 
         @Override
         public CubePlace getRootPlace() {
@@ -128,14 +136,21 @@ public class FailedNavigationTest {
     /** The home: fails to open while {@code homeFailures} lasts; shows what it is asked for. */
     static final class HomePresenter extends Presenter {
 
+        final PanelScope panel = new PanelScope();
+
         HomePresenter(App app) {
             super(app, "home");
+            this.scope.panel.set(this.panel);
         }
 
         @Override
         public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
             super.applyParameters(intent, initialization, deepest);
             this.scope.shown.set(deepest ? "own panels" : "a detail");
+            this.panel.title.set(deepest ? "latest products" : "related products");
+            if (app.other != null) {
+                app.other.root.content.set(null);
+            }
             if (app.loop) {
                 return app.navigate(Places.LOOP, app.newIntent());
             }
@@ -243,12 +258,12 @@ public class FailedNavigationTest {
         var redraws = new int[1];
         home.scope.setUpdater(() -> redraws[0]++);
 
-        PropJournal.open();
+        var journal = app.openJournal();
         home.scope.shown.set("changed");
         home.scope.shown.set("own panels"); // back to the first value before the undo
         var before = redraws[0];
-        PropJournal.open()
-                .undo();
+        app.closeJournal(journal);
+        journal.undo();
 
         assertEquals("own panels", home.scope.shown.get());
         assertEquals(before, redraws[0]);
@@ -296,5 +311,34 @@ public class FailedNavigationTest {
         app.detailFailures = 1;
         assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
         assertEquals("after", home.scope.shown.get());
+    }
+
+    @Test
+    public void whatASegmentOfAReusedPresenterChanged_getsItsValueBack() {
+        var app = appAt(Places.HOME);
+        var home = (HomePresenter) presenterAt(app, Places.HOME);
+        assertEquals("latest products", home.panel.title.get());
+        var redraws = new int[1];
+        home.panel.setUpdater(() -> redraws[0]++);
+        app.detailFailures = 1;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
+
+        assertEquals("latest products", home.panel.title.get());
+        assertTrue(redraws[0] > 0);
+    }
+
+    @Test
+    public void theJournalBelongsToTheApplication_notToTheThread() {
+        var other = appAt(Places.OPEN);
+        var app = appAt(Places.OPEN);
+        app.other = other;
+        app.homeFailures = 1;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.HOME, app.newIntent()));
+
+        assertNull("the other application's change, on the same thread, is not undone", other.root.content.get());
+        assertNull(app.journal());
+        assertNull(other.journal());
     }
 }

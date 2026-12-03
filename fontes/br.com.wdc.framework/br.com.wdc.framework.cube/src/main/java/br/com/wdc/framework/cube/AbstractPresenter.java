@@ -44,6 +44,7 @@ public abstract class AbstractPresenter<A extends CubeApplication> implements Pr
      */
     protected final <S extends Scope> S bind(S scope) {
         scope.shareEvents(this.events);
+        scope.attach(this.app);
         this.scope = scope;
         return scope;
     }

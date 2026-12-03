@@ -24,7 +24,7 @@ Two more ways to a stuck application:
 **A failed navigation is undone: the composition from before comes back as it was, and no `applyParameters` runs on the way back.**
 
 - **The composition lives in props.** A child hands its scope to its parent's slot, which puts it in one of the parent's props. What the views show is in props too. The slot knows how to compose, and the result of what it composed is in the parent's props.
-- **A journal of the props.** While a navigation runs, each prop changed on its thread keeps the value it had first (`PropJournal`). The redirects inside the navigation share the journal, so a failure goes back to the state before the first one.
+- **A journal of the props, kept by the application.** The application's first navigation opens the journal (`PropJournal`), and the redirects inside it share it, so a failure goes back to the state before the first one. While it is open, each prop of a scope of that application keeps there the value it had first. A prop reaches the application through its scope: the presenter that binds the scope hands it the application, and a segment or a row reaches it through the scope that holds it. Since the actions of an application run one at a time, there is no other navigation to tell apart, and nothing is tied to the thread.
 - **On failure**, the presenters the navigation created are released, leaves first. Then every prop in the journal gets its first value back, last changed first. A restored prop tells its scope, like `set`, when the value restored differs from the current one, so what draws it is drawn again; an equal value is already drawn right. Then the slot is given back and the failure is thrown to the caller. Undoing the props puts back what the slots had composed before; the slots are not asked again.
 - **On success**, the journal is dropped.
 - **Any `Throwable`** of a navigation that was not interrupted takes this path. An interrupted navigation leaves it to the one that took its place.
@@ -39,6 +39,7 @@ Two more ways to a stuck application:
   - a change to the application's attributes or to storage, or a call to the server.
 
   A presenter the failed navigation created is released, so its own `release()` undoes what it did. In the Store, the slots only set props, and the reused presenters keep in props what the address changes in them.
-- A prop changed on another thread during the navigation is not recorded.
+- A scope no presenter reaches is not recorded: one no presenter bound and that is not yet in a prop of one that is (a segment kept in a field of the presenter, set into the scope later). Set a segment into its prop before changing it, as the Store does.
+- A prop of another application is not recorded, even on the same thread.
 - A list in a prop changed in place, instead of replaced, is not recorded. The Store replaces its lists.
 - Code that caught `AssertionError` for the redirect limit must catch `IllegalStateException`.

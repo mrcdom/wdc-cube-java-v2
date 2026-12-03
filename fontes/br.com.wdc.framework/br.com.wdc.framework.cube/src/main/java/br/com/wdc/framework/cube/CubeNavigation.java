@@ -38,7 +38,7 @@ public class CubeNavigation<T extends CubeApplication> {
         this.app = (T) app;
         this.curPresenterMap = app.presenterMap;
         this.newPresenterMap = new HashMap<>();
-        this.journal = PropJournal.open();
+        this.journal = app.openJournal();
     }
 
     /**
@@ -125,6 +125,7 @@ public class CubeNavigation<T extends CubeApplication> {
             }
         } finally {
             try {
+                this.app.closeJournal(this.journal);
                 this.journal.undo();
             } catch (RuntimeException undoFailed) {
                 caught.addSuppressed(undoFailed);
@@ -158,6 +159,7 @@ public class CubeNavigation<T extends CubeApplication> {
             this.app.lastPlace = nextPresenters.isEmpty()
                     ? this.targetPlace
                     : nextPresenters.get(nextPresenters.size() - 1).place;
+            this.app.closeJournal(this.journal);
             this.journal.discard();
             this.app.navigation = null;
             this.app.updateHistory();
