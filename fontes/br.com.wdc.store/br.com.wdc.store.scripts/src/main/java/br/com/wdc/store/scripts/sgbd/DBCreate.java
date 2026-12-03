@@ -110,6 +110,7 @@ public class DBCreate {
 		upgradePasswordsToVerifiers();
 		upgradeLoginKeys();
 		productNameAsWritten();
+		indexForeignKeys();
 		widenSessionLogin();
 		// a user written without roles is a customer — also in a database created before the default
 		dsl.execute("ALTER TABLE EN_USER ALTER COLUMN ROLES SET DEFAULT 'CUSTOMER'");
@@ -284,6 +285,19 @@ public class DBCreate {
 			dsl.execute("ALTER TABLE EN_PRODUCT ALTER COLUMN NAME SET DATA TYPE VARCHAR(1000000)");
 			LOG.info("EN_PRODUCT.NAME: compared as written");
 		}
+	}
+
+	/**
+	 * An index on each foreign key: what reads a row's related rows by — the items of a purchase, the purchases of a
+	 * user. H2 makes one for each foreign key on its own; PostgreSQL does not, and without it each parent read with its
+	 * collection scans the whole child table. Created when missing, also in a database from before.
+	 */
+	private void indexForeignKeys() {
+		dsl.execute("CREATE INDEX IF NOT EXISTS IX_PURCHASE_USER ON EN_PURCHASE (USERID)");
+		// no foreign key, but read by it: the sessions of a user, ended when the user changes
+		dsl.execute("CREATE INDEX IF NOT EXISTS IX_USER_SESSION_USER ON EN_USER_SESSION (USERID)");
+		dsl.execute("CREATE INDEX IF NOT EXISTS IX_PURCHASEITEM_PURCHASE ON EN_PURCHASEITEM (PURCHASEID)");
+		dsl.execute("CREATE INDEX IF NOT EXISTS IX_PURCHASEITEM_PRODUCT ON EN_PURCHASEITEM (PRODUCTID)");
 	}
 
 	/** A session's login is as wide as the user's: a database from before held 100 characters. */

@@ -909,6 +909,10 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
                             + " cannot order inside the aggregation; order the collection on the application side");
                 }
 
+                if ((limit != null || offset != null) && dialect.supportsCorrelatedDerivedTable()) {
+                    return selectSliced(ctx, prjBean, whereClause, order, limit, offset, dialect);
+                }
+
                 // The ordering goes INSIDE the aggregation. Wrapping this query in a derived table — where a plain
                 // ORDER BY would fit — would put the correlation with the parent row out of reach: a derived table
                 // does not see the outer scope, and the database answers "column parent.id not found".
@@ -948,6 +952,46 @@ public class JsonQueryBuilder<B, T extends Table<?>> {
                 }
 
                 return aggQuery;
+            }
+
+            /**
+             * The slice of a collection where a derived table may refer to the parent row (PostgreSQL): the rows are
+             * read once — filtered, ordered and cut in the derived table — and aggregated from it. The other form, an
+             * {@code IN} over the primary key, reads them to choose the keys and then again, one by one, by key.
+             */
+            private SelectQuery<Record1<String>> selectSliced(QueryContext ctx, B prjBean,
+                    BiConsumer<T, SelectJoinStep<Record1<String>>> whereClause,
+                    Function<T, List<SortField<?>>> order, Integer limit, Integer offset, JsonDialect dialect) {
+                var tbSlice = me.tableFactory.apply(me.tableName + ctx.nextUniqueInt());
+                var slice = ctx.dsl().select(tbSlice.fields()).from(tbSlice);
+
+                // The whereClause is typed on the projection's Record because that is how the rest of the API uses
+                // it; here it only adds conditions, and the projected column's type does not reach it.
+                @SuppressWarnings("unchecked")
+                var sliceAsProjection = (SelectJoinStep<Record1<String>>) (SelectJoinStep<?>) slice;
+                whereClause.accept(tbSlice, sliceAsProjection);
+
+                var sliceQuery = slice.getQuery();
+                var sliceSort = order != null ? order.apply(tbSlice) : null;
+                if (sliceSort != null && !sliceSort.isEmpty()) {
+                    sliceQuery.addOrderBy(sliceSort);
+                }
+                if (limit != null) {
+                    sliceQuery.addLimit(limit.intValue());
+                }
+                if (offset != null) {
+                    sliceQuery.addOffset(offset.intValue());
+                }
+
+                // The rows that stay, under the alias the projection reads its columns from. The order is said again
+                // inside the aggregation: only there is it the order of the array.
+                var tbRoot = me.tableFactory.apply(me.tableName + ctx.nextUniqueInt());
+                var sort = order != null ? order.apply(tbRoot) : null;
+                return ctx.dsl()
+                        .select(dialect.jsonArrayAgg(projection(ctx, tbRoot, prjBean), sort)
+                                .as(me.tableName + "_json"))
+                        .from(sliceQuery.asTable(tbRoot.getName()))
+                        .getQuery();
             }
 
             @Override
