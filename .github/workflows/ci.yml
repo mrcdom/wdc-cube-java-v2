@@ -64,6 +64,13 @@ jobs:
         working-directory: fontes/br.com.wdc.store/br.com.wdc.store.view.remote/remote.shell.flutter/flutter.commons
         run: flutter test
 
+      # the Codename One module has its own Maven wrapper, which downloads Maven: kept between runs, so a download that
+      # fails does not fail the build
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
+
       # Codename One's CSS compiler draws in an AWT window: xvfb gives it a display
       - name: Codename One tests
         working-directory: fontes/br.com.wdc.store/br.com.wdc.store.view.remote/remote.shell.cn1
