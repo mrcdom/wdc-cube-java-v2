@@ -38,11 +38,12 @@ public final class RepositoryApiRoutes {
     public static void configure(JavalinConfig config, String prefix) {
         ApiResponseHeaders.configure(config, prefix);
 
-        // A request whose body the route did not read to the end (a commit, a rollback, a route that refused the
-        // request first): the server cannot keep the connection, since the rest of the body may still be on its way, and
-        // closes it after the response. It says so in the response, or a client sends its next request on a connection
-        // that is already closing, and gets no answer
-        config.routes.after(prefix + "/api/*", RepositoryApiRoutes::closeIfBodyUnread);
+        // The whole body is received before anything answers. A route that answers first (a commit, a rollback, a
+        // refusal of the path or of the X-Tx-Id) would leave the rest of the body on its way: the server then closes
+        // the connection with data unread, which resets it, and the client may lose the very answer it was sent, or
+        // send its next request on a connection already closing. Read here, the body is kept for the route
+        // (ctx.body(), ctx.bodyAsBytes()), and one over the limit is refused (413)
+        config.routes.before(prefix + "/api/*", ctx -> ctx.bodyAsBytes());
 
         var authService = AuthenticationService.BEAN.get();
         if (authService != null) {
@@ -148,13 +149,6 @@ public final class RepositoryApiRoutes {
             }
             delegate.handle(ctx);
         };
-    }
-
-    /** Marks the response {@code Connection: close} when the request's body was not read to its end. */
-    private static void closeIfBodyUnread(Context ctx) throws java.io.IOException {
-        if (ctx.req().getContentLengthLong() != 0 && !ctx.req().getInputStream().isFinished()) {
-            ctx.header("Connection", "close");
-        }
     }
 
     /**
