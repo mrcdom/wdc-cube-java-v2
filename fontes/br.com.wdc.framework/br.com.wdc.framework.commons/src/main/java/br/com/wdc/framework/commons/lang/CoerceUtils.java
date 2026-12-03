@@ -136,6 +136,34 @@ public class CoerceUtils {
         throw new IllegalArgumentException(getErrorMessage(v));
     }
 
+    /**
+     * The number as a whole one within {@code min..max}, exactly: a fraction, a value out of the range, a NaN or an
+     * infinite is no such number — refused, never cut to fit. A JSON reader hands every number as a double, so
+     * {@code 2.9} would otherwise be 2, and {@code 1e30} the largest long.
+     *
+     * @throws NumberFormatException if the number is not a whole one in the range
+     */
+    private static long whole(Number number, long min, long max) {
+        long value;
+        if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
+            value = number.longValue();
+        } else {
+            java.math.BigDecimal exact;
+            try {
+                exact = number instanceof java.math.BigDecimal decimal ? decimal
+                        : number instanceof java.math.BigInteger integer ? new java.math.BigDecimal(integer)
+                                : new java.math.BigDecimal(number.doubleValue());
+                value = exact.longValueExact();
+            } catch (ArithmeticException | NumberFormatException notWhole) {
+                throw new NumberFormatException("not a whole number in range: " + number);
+            }
+        }
+        if (value < min || value > max) {
+            throw new NumberFormatException("number out of range: " + number);
+        }
+        return value;
+    }
+
     public static Byte asByte(Object v) {
         return CoerceUtils.asByte(v, null);
     }
@@ -150,7 +178,7 @@ public class CoerceUtils {
         }
 
         if (v instanceof Number number) {
-            return number.byteValue();
+            return (byte) whole(number, Byte.MIN_VALUE, Byte.MAX_VALUE);
         }
 
         if (v instanceof String str) {
@@ -181,7 +209,7 @@ public class CoerceUtils {
         }
 
         if (v instanceof Number number) {
-            return number.shortValue();
+            return (short) whole(number, Short.MIN_VALUE, Short.MAX_VALUE);
         }
 
         if (v instanceof String str) {
@@ -212,7 +240,7 @@ public class CoerceUtils {
         }
 
         if (v instanceof Number number) {
-            return number.intValue();
+            return (int) whole(number, Integer.MIN_VALUE, Integer.MAX_VALUE);
         }
 
         if (v instanceof String str) {
@@ -274,7 +302,7 @@ public class CoerceUtils {
         }
 
         if (v instanceof Number number) {
-            return number.longValue();
+            return whole(number, Long.MIN_VALUE, Long.MAX_VALUE);
         }
 
         if (v instanceof String str) {

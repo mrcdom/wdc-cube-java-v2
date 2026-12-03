@@ -8,6 +8,7 @@ import br.com.wdc.framework.commons.serialization.InputCoerceUtils;
 import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.commons.serialization.JsonStreamWriter;
 import br.com.wdc.framework.domain.codec.ModelCodec;
+import br.com.wdc.framework.domain.exception.BusinessException;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.pagination.Page;
 import br.com.wdc.framework.domain.repository.ReadOnlyRepository;
@@ -76,7 +77,7 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
 
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
-        List<E> items = List.of();
+        List<E> items = null;
         while (reader.hasNext()) {
             switch (reader.nextName()) {
                 case "items" -> items = codec.readEntityList(reader);
@@ -84,7 +85,7 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
             }
         }
         reader.endObject();
-        return items;
+        return answered(items, "items");
     }
 
     @Override
@@ -103,17 +104,17 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
 
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
-        List<E> items = List.of();
-        int totalItems = 0;
+        List<E> items = null;
+        Integer totalItems = null;
         while (reader.hasNext()) {
             switch (reader.nextName()) {
                 case "items" -> items = codec.readEntityList(reader);
-                case "totalItems" -> totalItems = InputCoerceUtils.asInteger(reader, 0);
+                case "totalItems" -> totalItems = InputCoerceUtils.asInteger(reader);
                 default -> reader.skipValue();
             }
         }
         reader.endObject();
-        return Page.of(items, page, pageSize, totalItems);
+        return Page.of(answered(items, "items"), page, pageSize, answered(totalItems, "totalItems"));
     }
 
 
@@ -143,14 +144,25 @@ public abstract class HttpReadOnlyRepository<E, C, K> implements ReadOnlyReposit
     protected int readCount(String responseJson) {
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
-        int count = 0;
+        Integer count = null;
         while (reader.hasNext()) {
             switch (reader.nextName()) {
-                case "count" -> count = InputCoerceUtils.asInteger(reader, 0);
+                case "count" -> count = InputCoerceUtils.asInteger(reader);
                 default -> reader.skipValue();
             }
         }
         reader.endObject();
-        return count;
+        return answered(count, "count");
+    }
+
+    /**
+     * What the answer must bring under {@code name}. An answer without it is not this API's — a proxy's page, another
+     * service at the address — and is not read as "nothing found", or "nothing changed": it fails.
+     */
+    protected static <V> V answered(V value, String name) {
+        if (value == null) {
+            throw new BusinessException("The server's answer has no '" + name + "': it is not this API's answer");
+        }
+        return value;
     }
 }

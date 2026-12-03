@@ -215,6 +215,19 @@ public class PurchaseDataPolicyRestTest {
 		assertThrows(AccessDeniedException.class, () -> jdoe.items().insert(intoTheAdmins));
 	}
 
+	/**
+	 * An item sent on its own with an empty purchase names no row: refused by the policy (403), not let through as the
+	 * item of a purchase being created and left to the database to refuse.
+	 */
+	@Test
+	public void anItemOnItsOwn_withAnEmptyPurchase_isRefusedByThePolicy() {
+		var e = assertThrows(AccessDeniedException.class, () -> jdoe.transport()
+				.postJson("/api/repo/purchase-item/insert", "{\"amount\":1,\"purchase\":{},\"product\":{\"id\":"
+						+ DBReset.WILSON_BALL_ID + "}}"));
+		assertTrue(e.getMessage(), e.getMessage()
+				.contains("names no row"));
+	}
+
 	// :: Reading
 
 	@Test

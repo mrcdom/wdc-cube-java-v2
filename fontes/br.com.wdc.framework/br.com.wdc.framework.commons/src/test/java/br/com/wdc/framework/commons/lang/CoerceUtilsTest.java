@@ -236,7 +236,28 @@ public class CoerceUtilsTest {
 
 	@Test
 	public void asInteger_fromNumber() {
-		assertEquals(Integer.valueOf(3), CoerceUtils.asInteger(3.7));
+		assertEquals(Integer.valueOf(3), CoerceUtils.asInteger(3.0));
+		assertEquals(Integer.valueOf(3), CoerceUtils.asInteger(3L));
+	}
+
+	/**
+	 * A number that is not a whole one in the type's range is refused, never cut to fit: a JSON reader hands every
+	 * number as a double, and 2.9 is not 2, nor 1e30 the largest long.
+	 */
+	@Test
+	public void aNumberThatIsNotAWholeOneInRange_isRefused() {
+		for (Object value : new Object[] { 3.7, 4294967297d, Double.NaN, Double.POSITIVE_INFINITY, 4294967297L }) {
+			org.junit.Assert.assertThrows(String.valueOf(value), NumberFormatException.class,
+					() -> CoerceUtils.asInteger(value));
+		}
+		for (Object value : new Object[] { 2.9, 1e30, Double.NaN, Double.NEGATIVE_INFINITY }) {
+			org.junit.Assert.assertThrows(String.valueOf(value), NumberFormatException.class,
+					() -> CoerceUtils.asLong(value));
+		}
+		org.junit.Assert.assertThrows(NumberFormatException.class, () -> CoerceUtils.asShort(40000));
+		org.junit.Assert.assertThrows(NumberFormatException.class, () -> CoerceUtils.asByte(200));
+		assertEquals(Long.valueOf(9007199254740992L), CoerceUtils.asLong(9007199254740992d));
+		assertEquals(Long.valueOf(-7), CoerceUtils.asLong(-7.0));
 	}
 
 	@Test

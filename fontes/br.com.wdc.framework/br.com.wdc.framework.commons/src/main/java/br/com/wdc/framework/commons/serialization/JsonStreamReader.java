@@ -419,6 +419,7 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 				return result;
 			}
 			if (c == '\\') break; // has escapes, use slow path
+			if (c < 0x20) throw syntaxError("Control character in a string");
 			pos++;
 		}
 
@@ -443,15 +444,27 @@ public class JsonStreamReader implements ExtensibleObjectInput {
 						case 't': sb.append('\t'); break;
 						case 'u':
 							if (pos + 4 > source.length()) throw syntaxError("Unterminated unicode escape");
-							String hex = source.substring(pos, pos + 4);
+							int code = 0;
+							for (int i = 0; i < 4; i++) {
+								// four hex digits and nothing else: no sign, no other text
+								char h = source.charAt(pos + i);
+								int digit = h >= '0' && h <= '9' ? h - '0'
+										: h >= 'a' && h <= 'f' ? h - 'a' + 10
+												: h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1;
+								if (digit < 0) {
+									throw syntaxError("Invalid unicode escape");
+								}
+								code = code * 16 + digit;
+							}
 							pos += 4;
-							sb.append((char) Integer.parseInt(hex, 16));
+							sb.append((char) code);
 							break;
 						default:
 							throw syntaxError("Invalid escape: '\\" + escaped + "'");
 					}
 					break;
 				default:
+					if (c < 0x20) throw syntaxError("Control character in a string");
 					sb.append(c);
 					break;
 			}

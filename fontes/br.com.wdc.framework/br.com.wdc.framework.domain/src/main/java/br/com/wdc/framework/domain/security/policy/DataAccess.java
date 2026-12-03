@@ -347,13 +347,25 @@ public class DataAccess<E, C extends Criteria> {
         }
     }
 
-    /** A relation sent with more than its key would look like a write of the related row, which it is not. */
+    /**
+     * A relation is written by its key, and only by it: sent with more, it would look like a write of the related row,
+     * which it is not; sent without the key — an empty object — it names no row, and would pass for the relation to an
+     * owner being created with this row (a new purchase, for its items), which only the owner's own check sets.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
     private void requireRelationsByKey(E row, Set<String> fields, String owner) {
         for (var fieldName : fields) {
             var field = entity.field(fieldName);
-            if (field.kind() == Kind.RELATION && !fieldName.equals(owner)
-                    && !field.targetEntity().fieldsSetIn(field.get(row)).isEmpty()) {
+            if (field.kind() != Kind.RELATION || fieldName.equals(owner)) {
+                continue;
+            }
+            var related = field.get(row);
+            var target = (EntityDescriptor) field.targetEntity();
+            if (!target.fieldsSetIn(related).isEmpty()) {
                 throw denied(entity.name() + "." + fieldName + " is written by its key only");
+            }
+            if (related != null && !target.key().isSet(related)) {
+                throw denied(entity.name() + "." + fieldName + " names no row: it is written by its key");
             }
         }
     }

@@ -27,11 +27,11 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
 
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
-        boolean success = false;
+        Boolean answered = null;
         long id = -1;
         while (reader.hasNext()) {
             switch (reader.nextName()) {
-                case "success" -> success = Boolean.TRUE.equals(InputCoerceUtils.asBoolean(reader));
+                case "success" -> answered = InputCoerceUtils.asBoolean(reader);
                 case "id" -> {
                     var v = InputCoerceUtils.asLong(reader);
                     if (v != null) id = v;
@@ -40,6 +40,7 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
             }
         }
         reader.endObject();
+        boolean success = answered(answered, "success");
 
         if (success && id >= 0) {
             codec().setGeneratedId(entity, id);
@@ -75,14 +76,14 @@ public abstract class HttpRepository<E, C, K> extends HttpReadOnlyRepository<E, 
     private boolean readSuccess(String responseJson) {
         var reader = new JsonStreamReader(responseJson);
         reader.beginObject();
-        boolean success = false;
+        Boolean success = null;
         while (reader.hasNext()) {
             switch (reader.nextName()) {
-                case "success" -> success = Boolean.TRUE.equals(InputCoerceUtils.asBoolean(reader));
+                case "success" -> success = InputCoerceUtils.asBoolean(reader);
                 default -> reader.skipValue();
             }
         }
         reader.endObject();
-        return success;
+        return answered(success, "success");
     }
 }
