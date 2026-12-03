@@ -1,5 +1,7 @@
 package br.com.wdc.store.presentation.presenter.open.login;
 
+import org.apache.commons.lang3.StringUtils;
+
 import br.com.wdc.framework.commons.lang.CoerceUtils;
 import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.cube.AbstractCubePresenter;
@@ -89,6 +91,15 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
                 : Messages.errorSigninTooMany());
     }
 
+    /** The credentials were right, but what follows the sign-in failed: an unexpected error, not a connection one. */
+    private void alertSignInFailed(Throwable caught) {
+        scope.errorCode.set(8);
+        scope.errorMessage.set(StringUtils.isBlank(caught.getMessage())
+                ? Messages.errorUnexpected()
+                : Messages.errorUnexpectedWithCause(caught.getMessage()));
+        LOG.error("enter: the Home could not open after the sign-in", caught);
+    }
+
     private void alertConnectionError(Throwable caught) {
         scope.errorCode.set(5);
         scope.errorMessage.set(Messages.errorConnection());
@@ -153,12 +164,14 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
         app.setSubject(result.subject());
         try {
             new HomeKeys(app).flip();
-        } catch (RuntimeException | Error homeFailed) {
+        } catch (RuntimeException homeFailed) {
             // The credentials were right, but the Home could not open: the login stays as it was (the failed
-            // navigation was undone), so the sign-in is undone too, and the failure is the application's
-            // unexpected-error alert, not a connection problem
+            // navigation was undone), so the sign-in is undone too, and the login says so where it says the rest
             this.undoSignIn();
-            throw homeFailed;
+            this.alertSignInFailed(homeFailed);
+        } catch (Error broken) {
+            this.undoSignIn();
+            throw broken;
         }
     }
 

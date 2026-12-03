@@ -16,7 +16,7 @@ import br.com.wdc.store.test.util.BasePresentationTest;
 
 /**
  * An unexpected error is counted, so a view shows each one once as a toast; and a sign-in whose Home cannot open is
- * undone and reported as that error, not as a connection problem.
+ * undone and said by the login, where it says a wrong password, as an unexpected error, not a connection problem.
  */
 public class UnexpectedErrorTest extends BasePresentationTest {
 
@@ -53,7 +53,7 @@ public class UnexpectedErrorTest extends BasePresentationTest {
     }
 
     @Test
-    public void aSignInWhoseHomeFails_isUndone_andIsAnUnexpectedError() {
+    public void aSignInWhoseHomeFails_isUndone_andTheLoginSaysSo() {
         var failing = new HomeFailsApp();
         try {
             new LoginKeys(failing).flip();
@@ -68,9 +68,11 @@ public class UnexpectedErrorTest extends BasePresentationTest {
                     .secure()
                     .get(StorageKeys.AUTH_TOKEN));
             assertEquals("the login stays", loginView.scope, root.content.get());
-            assertEquals("not a connection problem", Integer.valueOf(0), loginView.scope.errorCode.get());
-            assertEquals(Integer.valueOf(1), root.errorSeq.get());
-            assertEquals(Messages.errorUnexpectedWithCause("the session storage failed"), root.errorMessage.get());
+            assertEquals("an unexpected error, not a connection one", Integer.valueOf(8),
+                    loginView.scope.errorCode.get());
+            assertEquals(Messages.errorUnexpectedWithCause("the session storage failed"),
+                    loginView.scope.errorMessage.get());
+            assertEquals("said by the login, not by a toast", Integer.valueOf(0), root.errorSeq.get());
         } finally {
             failing.release();
         }
