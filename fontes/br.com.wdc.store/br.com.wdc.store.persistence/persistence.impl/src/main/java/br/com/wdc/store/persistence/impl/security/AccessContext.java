@@ -77,6 +77,11 @@ public final class AccessContext implements SecurityContext {
 	}
 
 	public boolean isExpired() {
-		return Instant.now().isAfter(expiresAt);
+		return isExpiredAt(Instant.now());
+	}
+
+	/** Expired from {@link #expiresAt} on, as its access token is ({@code JwtUtil.validate}). */
+	public boolean isExpiredAt(Instant now) {
+		return !now.isBefore(expiresAt);
 	}
 }
