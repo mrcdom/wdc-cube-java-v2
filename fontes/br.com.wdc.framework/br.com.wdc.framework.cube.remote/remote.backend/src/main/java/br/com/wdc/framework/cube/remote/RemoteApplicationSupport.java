@@ -369,25 +369,33 @@ public class RemoteApplicationSupport {
             }
         }
 
-        this.lock.lock();
-        try {
-            host.performGo(intent);
-        } finally {
-            this.lock.unlock();
-        }
+        var target = intent;
+        this.exclusively(() -> host.performGo(target));
     }
 
     /**
-     * Runs {@code task} as an action of the session, after the one in progress — under the same lock a navigation and a
-     * request's events take. What it changes goes to the client at the next flush (the views it dirties are queued).
+     * Runs {@code task} as an action of the session, after the one in progress ({@link #exclusively}). What it changes
+     * goes to the client at the next flush (the views it dirties are queued).
      */
     public void runAsAction(Runnable task) {
-        this.lock.lock();
-        try {
-            task.run();
-        } finally {
-            this.lock.unlock();
-        }
+        this.exclusively(task);
+    }
+
+    /**
+     * Runs {@code body} one at a time with the application's actions ({@link CubeApplication#runExclusively}, which a
+     * request's events take through their guard), and under this host's lock, which the writes of the computed state
+     * respect. The application's monitor is taken first, in the order an action that alerts an error takes both.
+     */
+    private void exclusively(Runnable body) {
+        host.getCubeApp()
+                .runExclusively(() -> {
+                    this.lock.lock();
+                    try {
+                        body.run();
+                    } finally {
+                        this.lock.unlock();
+                    }
+                });
     }
 
     // :: Error handling
@@ -731,8 +739,7 @@ public class RemoteApplicationSupport {
      * on: its events run and it is answered.
      */
     private void syncScopes(Map<String, Object> request) {
-        this.lock.lock();
-        try {
+        this.exclusively(() -> {
             for (final Map.Entry<String, Object> entry : request.entrySet()) {
                 var view = this.viewMap.get(entry.getKey());
                 // a view's formData is an object; anything else is skipped
@@ -751,9 +758,7 @@ public class RemoteApplicationSupport {
                     }
                 }
             }
-        } finally {
-            this.lock.unlock();
-        }
+        });
     }
 
     private Map<String, Integer> computeEventMap(List<String> eventList) {

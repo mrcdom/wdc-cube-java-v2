@@ -54,9 +54,18 @@ public class FailedNavigationTest {
             return Places.ROOT;
         }
 
+        /** Thrown by the next history update, when set. */
+        RuntimeException historyFailure;
+        int historyUpdates;
+
         @Override
         public void updateHistory() {
-            // NOOP
+            this.historyUpdates++;
+            var failure = this.historyFailure;
+            this.historyFailure = null;
+            if (failure != null) {
+                throw failure;
+            }
         }
 
         @Override
@@ -341,5 +350,34 @@ public class FailedNavigationTest {
         assertNull("the other application's change, on the same thread, is not undone", other.root.content.get());
         assertNull(app.navigation);
         assertNull(other.navigation);
+    }
+
+    @Test
+    public void aFailureAfterTheCompositionWasAccepted_reachesTheCaller_andKeepsIt() {
+        var app = appAt(Places.OPEN);
+        app.historyFailure = new IllegalStateException("history failed");
+        app.historyUpdates = 0;
+
+        var caught = assertThrows(IllegalStateException.class, () -> app.navigate(Places.HOME, app.newIntent()));
+
+        assertEquals("history failed", caught.getMessage());
+        assertEquals("not rolled back, which would update it again", 1, app.historyUpdates);
+        assertNull(app.navigation);
+        assertLive(app, Places.ROOT, Places.HOME);
+        assertSame(presenterAt(app, Places.HOME).scope, app.root.content.get());
+    }
+
+    @Test
+    public void aHistoryThatFailsOnTheWayBack_doesNotLeaveANavigationRunning() {
+        var app = appAt(Places.OPEN);
+        app.homeFailures = 1;
+        app.historyFailure = new IllegalStateException("history failed");
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.HOME, app.newIntent()));
+
+        assertNull(app.navigation);
+        assertLive(app, Places.ROOT, Places.OPEN);
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+        assertLive(app, Places.ROOT, Places.HOME);
     }
 }

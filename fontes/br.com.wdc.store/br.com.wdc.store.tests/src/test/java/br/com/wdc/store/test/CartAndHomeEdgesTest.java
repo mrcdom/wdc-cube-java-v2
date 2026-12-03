@@ -1,14 +1,17 @@
 package br.com.wdc.store.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.List;
 
 import org.junit.Test;
 
+import br.com.wdc.framework.cube.CubeNavigation;
 import br.com.wdc.framework.domain.exception.OfflineException;
 import br.com.wdc.store.domain.StoreTransactions;
 import br.com.wdc.store.domain.product.Product;
@@ -16,6 +19,7 @@ import br.com.wdc.store.domain.product.ProductRepository;
 import br.com.wdc.store.domain.purchase.PurchaseCriteria;
 import br.com.wdc.store.domain.purchase.PurchaseRepository;
 import br.com.wdc.store.presentation.StorageKeys;
+import br.com.wdc.store.presentation.presenter.open.login.structs.Subject;
 import br.com.wdc.store.presentation.presenter.open.login.LoginKeys;
 import br.com.wdc.store.presentation.presenter.restricted.cart.CartManager;
 import br.com.wdc.store.scripts.sgbd.DBReset;
@@ -43,10 +47,31 @@ public class CartAndHomeEdgesTest extends BasePresentationTest {
     }
 
     private CartViewMock addToCart(HomeViewMock homeView, long productId, int quantity) {
+        return addToCart(this.app, homeView, productId, quantity);
+    }
+
+    private static CartViewMock addToCart(StoreApplicationMock app, HomeViewMock homeView, long productId,
+            int quantity) {
         homeView.getProductsPanelScope().onOpenProduct.run(productId);
-        var productView = ProductViewMock.cast(this.app.viewOf(homeView.scope.content.get()));
+        var productView = ProductViewMock.cast(app.viewOf(homeView.scope.content.get()));
         productView.scope.onAddToCart.run(quantity);
-        return CartViewMock.cast(this.app.viewOf(homeView.scope.content.get()));
+        return CartViewMock.cast(app.viewOf(homeView.scope.content.get()));
+    }
+
+    /** An application that, while {@code failing}, cannot tell its user to a navigation: the Home cannot open. */
+    static final class HomeFailsApp extends StoreApplicationMock {
+
+        boolean failing;
+
+        @Override
+        public Subject getSubject() {
+            if (this.failing && StackWalker.getInstance()
+                    .walk(frames -> frames.anyMatch(f -> f.getClassName()
+                            .equals(CubeNavigation.class.getName())))) {
+                throw new IllegalStateException("the home failed");
+            }
+            return super.getSubject();
+        }
     }
 
     private static void setPrice(long productId, double price) {
@@ -64,6 +89,29 @@ public class CartAndHomeEdgesTest extends BasePresentationTest {
     }
 
     // :: The cart
+
+    @Test
+    public void removingTheLastItem_whenTheHomeFailsToOpen_leavesTheCartShowingWhatItHolds() {
+        var failing = new HomeFailsApp();
+        try {
+            var homeView = signIn(failing);
+            var cartView = addToCart(failing, homeView, DBReset.WILSON_BALL_ID, 1);
+            var row = cartView.scope.rows.get()
+                    .get(0);
+
+            failing.failing = true;
+            row.onRemove.run();
+            failing.failing = false;
+
+            assertSame("the cart stays", cartView.scope, homeView.scope.content.get());
+            assertEquals("no row of the item that left", List.of(), cartView.scope.rows.get());
+            assertEquals(0, failing.getCart()
+                    .getSize());
+            assertEquals(Integer.valueOf(1), failing.getRootView().scope.errorSeq.get());
+        } finally {
+            failing.release();
+        }
+    }
 
     @Test
     public void addingPastTheMost_keepsTheMost_andTheCartSaysSo() {
