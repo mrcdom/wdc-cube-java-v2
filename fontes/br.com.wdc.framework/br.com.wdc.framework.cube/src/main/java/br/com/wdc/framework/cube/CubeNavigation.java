@@ -27,9 +27,9 @@ public class CubeNavigation<T extends CubeApplication> {
 
     /**
      * What the props held before this navigation, or before the first of the redirects it belongs to, changed them:
-     * shared along the redirects, so a failure puts back the composition from before the first one.
+     * handed to the navigation that interrupts this one, so a failure puts back the composition from before the first.
      */
-    private final PropJournal journal;
+    PropJournal journal;
 
     @SuppressWarnings("unchecked")
     public CubeNavigation(CubeApplication app) {
@@ -38,7 +38,7 @@ public class CubeNavigation<T extends CubeApplication> {
         this.app = (T) app;
         this.curPresenterMap = app.presenterMap;
         this.newPresenterMap = new HashMap<>();
-        this.journal = PropJournal.open();
+        this.journal = new PropJournal();
     }
 
     /**

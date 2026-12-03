@@ -28,7 +28,10 @@ public final class Prop<T> {
         if (Objects.equals(value, newValue)) {
             return;
         }
-        PropJournal.record(this, value);
+        var journal = owner.journal();
+        if (journal != null) {
+            journal.record(this, value);
+        }
         value = newValue;
         owner.adopt(newValue);
         owner.changed();

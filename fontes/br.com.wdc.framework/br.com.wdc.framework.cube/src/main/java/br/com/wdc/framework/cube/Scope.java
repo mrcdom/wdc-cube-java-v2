@@ -30,6 +30,9 @@ public abstract class Scope {
     /** The scope that holds this one, when it adopted it: who is told of a change while nothing draws this one. */
     private volatile Scope owner;
 
+    /** The application of the presenter that bound this scope ({@link AbstractPresenter#bind}). */
+    private volatile CubeApplication app;
+
     /** The actions a remote client fires on this scope, by event code (a presenter's scope shares the presenter's). */
     private Map<Integer, Consumer<Map<String, Object>>> events = new HashMap<>();
 
@@ -92,6 +95,27 @@ public abstract class Scope {
         if (child != this && child.updater == null && child.owner == null) {
             child.owner = this;
         }
+    }
+
+    /** The presenter that binds this scope belongs to this application. */
+    final void attach(CubeApplication app) {
+        this.app = app;
+    }
+
+    /**
+     * The journal of the navigation running in this scope's application: of the presenter that bound it or, for a
+     * segment or a row, of the first scope up the owners that has one. {@code null} outside a navigation, and for a
+     * scope no presenter reaches (a remote shell's, or one not yet set into a prop).
+     */
+    final PropJournal journal() {
+        for (var scope = this; scope != null; scope = scope.owner) {
+            var application = scope.app;
+            if (application != null) {
+                var navigation = application.navigation;
+                return navigation != null ? navigation.journal : null;
+            }
+        }
+        return null;
     }
 
     /** The presenter that binds this scope keeps the actions it binds with a code: the scope's skeleton sees them. */

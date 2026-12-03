@@ -11,57 +11,41 @@ import java.util.Map;
  *
  * <p>
  * The composition lives in props: a child hands its scope to its parent's slot, which puts it in one of the parent's
- * props, and what the views show is in props too. While a navigation runs, each prop changed on its thread keeps here
- * the value it had first. Undoing gives each one that value back, and asks for its redraw when that differs from the
- * current one.
+ * props, and what the views show is in props too. The journal belongs to the navigation, and is handed to the redirect
+ * that interrupts it. While the application has a navigation running, each prop of a scope of that application
+ * ({@link Scope#journal}) keeps in its journal the value it had first. Undoing gives each one that value back, and asks
+ * for its redraw when that differs from the current one.
  * </p>
  */
 final class PropJournal {
-
-    private static final ThreadLocal<PropJournal> CURRENT = new ThreadLocal<>();
 
     /** By identity: a prop does not override {@code equals}. */
     private final Map<Prop<?>, Object> before = new HashMap<>();
     private final List<Prop<?>> order = new ArrayList<>();
 
-    /** Starts recording on this thread; the journal already recording, when there is one, is kept. */
-    static PropJournal open() {
-        var journal = CURRENT.get();
-        if (journal == null) {
-            journal = new PropJournal();
-            CURRENT.set(journal);
-        }
-        return journal;
-    }
-
     /** Called by a prop about to change: the first value it had is kept. */
-    static void record(Prop<?> prop, Object value) {
-        var journal = CURRENT.get();
-        if (journal != null && !journal.before.containsKey(prop)) {
-            journal.before.put(prop, value);
-            journal.order.add(prop);
+    void record(Prop<?> prop, Object value) {
+        if (!this.before.containsKey(prop)) {
+            this.before.put(prop, value);
+            this.order.add(prop);
         }
     }
 
-    /** Stops recording and forgets what was kept: the navigation went through. */
+    /** Forgets what was kept: the navigation went through. */
     void discard() {
-        if (CURRENT.get() == this) {
-            CURRENT.remove();
-        }
         this.before.clear();
         this.order.clear();
     }
 
-    /** Stops recording and gives every prop changed meanwhile its first value back, last changed first. */
+    /** Gives every prop changed meanwhile its first value back, last changed first. */
     void undo() {
-        if (CURRENT.get() == this) {
-            CURRENT.remove();
+        try {
+            for (int i = this.order.size() - 1; i >= 0; i--) {
+                var prop = this.order.get(i);
+                prop.restore(this.before.get(prop));
+            }
+        } finally {
+            discard();
         }
-        for (int i = this.order.size() - 1; i >= 0; i--) {
-            var prop = this.order.get(i);
-            prop.restore(this.before.get(prop));
-        }
-        this.before.clear();
-        this.order.clear();
     }
 }

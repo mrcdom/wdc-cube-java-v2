@@ -148,6 +148,8 @@ public abstract class CubeApplication {
 
             // Migrate created presenters from interrupted navigation
             newContext.newPresenterMap.putAll(this.navigation.newPresenterMap);
+            // and its journal: a failure goes back to the composition from before the first navigation
+            newContext.journal = this.navigation.journal;
 
             this.navigation = newContext;
             return newContext;
