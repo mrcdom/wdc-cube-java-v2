@@ -67,6 +67,8 @@
   "error.cart.emptyPurchase": "O carrinho precisa ter pelo menos um item para concluir a compra.",
   "error.cart.productNotFound": "Produto não encontrado no banco de dados.",
   "error.cart.quantityBelowOne": "Alguns produtos têm quantidade menor que um item. Não é possível comprar.",
+  "error.cart.pricesChanged": "Os preços mudaram. Confira o novo total e compre de novo para confirmar.",
+  "error.cart.quantityAboveMaximum": "Um carrinho leva no máximo {max} de cada produto: a quantidade ficou nesse valor.",
   "error.home.productNotFound": "Código de produto não encontrado.",
   "error.home.receiptNotFound": "Código de recibo não encontrado.",
   "error.home.productRequired": "O código do produto é obrigatório.",

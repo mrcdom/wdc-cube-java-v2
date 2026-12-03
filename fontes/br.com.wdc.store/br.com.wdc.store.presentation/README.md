@@ -56,7 +56,7 @@ graph TD
     cart --> CartP["CartPresenter.java, CartKeys.java"]
     cart --> CartS["CartScope.java (with CartItemScope)"]
     cart --> CartMgr["CartManager.java"]
-    cart --> CartCalls["calls/PurchaseCreate.java"]
+    cart --> CartCalls["calls/PurchaseCreate.java, ProductPricesQuery.java"]
     cart --> CartStructs["structs/CartItem.java"]
 
     restricted --> receipt["receipt/"]
@@ -205,6 +205,7 @@ The response is an existing type; or a module struct (`structs/`), when other ca
 | `ProductListQuery` | `withLimit` | `List<ProductInfo>` (without description) |
 | `PurchasesPageQuery` | `withUserId`, `withPage`, `withPageSize` | `Page<PurchaseInfo>` (most recent first) |
 | `ReceiptQuery` | `withPurchaseId` | `ReceiptForm` |
+| `ProductPricesQuery` | `withProductIds` | `Map<Long, Double>` (current price by product id; a product gone is absent) |
 | `PurchaseCreate` | `withUserId`, `withItems` | `Long` (purchase id) |
 
 ### DTOs (structs)
@@ -233,8 +234,9 @@ The response is an existing type; or a module struct (`structs/`), when other ca
 
 In-memory cart manager with an event system, kept across page reloads through a snapshot in the client's session storage (`HomePresenter` writes it on each change, restores it when Home starts for the same user, and removes it on sign-out):
 
-- `addProduct(ProductInfo, quantity)` — adds or increments an item
-- `modifyProductQuantity(productId, quantity)` — changes the quantity
+- `addProduct(ProductInfo, quantity)` — adds or increments an item; answers what it holds (`Kept`), at most `MAX_QUANTITY` (9,999), with `limited` when more was asked
+- `modifyProductQuantity(productId, quantity)` — changes the quantity, within the same bound; `null` when the product is not in the cart
+- `reprice(prices)` — takes the current prices and drops the products gone, before a purchase ([ADR 0038](../../../docs/adr/0038-the-cart-buys-at-the-total-it-shows.md))
 - `removeProduct(productId)` — removes an item
 - `commit(Subject)` — persists the purchase through `PurchaseCreate` (one transaction) and returns its id
 - `addCommitListener(ThrowingRunnable)` / `addChangeListener(ThrowingRunnable)` — listeners to reload panels

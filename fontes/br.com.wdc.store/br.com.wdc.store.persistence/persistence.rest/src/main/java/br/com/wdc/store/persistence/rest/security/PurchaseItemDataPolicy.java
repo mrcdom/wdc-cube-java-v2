@@ -9,7 +9,6 @@ import br.com.wdc.framework.domain.security.policy.EntityDescriptor;
 import br.com.wdc.framework.domain.security.policy.RowScope;
 import br.com.wdc.store.domain.product.Product;
 import br.com.wdc.store.domain.purchase.Purchase;
-import br.com.wdc.store.domain.purchase.PurchaseRepository;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItem;
 import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.store.domain.security.Role;
@@ -60,12 +59,8 @@ public final class PurchaseItemDataPolicy {
     // @formatter:on
 
     /**
-     * The items of the requester's own purchases.
-     *
-     * <p>
-     * A read fetches {@code purchase.user} for the check. A new item may come with its purchase by key only — sent on
-     * its own to {@code purchase-item/insert} —, and then the owner of that purchase is looked up.
-     * </p>
+     * The items of the requester's own purchases. It is granted for reading only, and a read fetches
+     * {@code purchase.user} for the check ({@link #projection()}).
      */
     public static final RowScope<PurchaseItem, PurchaseItemCriteria> OWN = new RowScope<>() {
 
@@ -81,13 +76,6 @@ public final class PurchaseItemDataPolicy {
                 return false;
             }
             var user = purchase.user();
-            if (user == null && purchase.id() != null) {
-                var stored = PurchaseRepository.BEAN.get().fetchById(purchase.id(), new Purchase()
-                        .withId(PV.i64)
-                        .withUser(new User()
-                                .withId(PV.i64)));
-                user = stored == null ? null : stored.user();
-            }
             return user != null && sc.userId().equals(user.id());
         }
 

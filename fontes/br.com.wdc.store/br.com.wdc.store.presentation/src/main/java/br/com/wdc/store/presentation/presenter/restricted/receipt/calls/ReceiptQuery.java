@@ -47,7 +47,7 @@ public class ReceiptQuery extends ResourceQuery<ReceiptForm> {
                 .withPurchaseId(purchaseId)
                 .withUserId(userId)
                 .withProjection(projection()), 0, 1);
-        var receipt = receiptOf(found.isEmpty() ? null : found.get(0));
+        var receipt = receiptOf(purchaseId, found.isEmpty() ? null : found.get(0));
         if (receipt != null) {
             receipt.items.sort((a, b) -> Long.compare(a.id, b.id));
         }
@@ -64,12 +64,13 @@ public class ReceiptQuery extends ResourceQuery<ReceiptForm> {
                         .withLimit(PurchaseRepository.MAX_ITEMS));
     }
 
-    private static ReceiptForm receiptOf(Purchase src) {
+    private static ReceiptForm receiptOf(Long purchaseId, Purchase src) {
         if (src == null) {
             return null;
         }
 
         var tgt = new ReceiptForm();
+        tgt.purchaseId = purchaseId;
         tgt.date = src.buyDate() == null ? null : src.buyDate().toInstant().toEpochMilli();
         tgt.items = new ArrayList<>();
         var total = 0.0;

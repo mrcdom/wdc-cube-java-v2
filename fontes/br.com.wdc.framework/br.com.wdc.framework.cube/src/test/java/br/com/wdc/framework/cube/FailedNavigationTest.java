@@ -1,0 +1,300 @@
+package br.com.wdc.framework.cube;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.Test;
+
+import br.com.wdc.framework.commons.storage.ClientStorage;
+
+/**
+ * A failed navigation gives the caller its failure with the composition from before it, as it was: no place is walked
+ * again, so no rule that depends on data (a guard) leads elsewhere; the props it changed get their values back (drawn
+ * again when that differs from what they hold), and the presenters it created are released.
+ */
+public class FailedNavigationTest {
+
+    static final class RootScope extends Scope {
+        final Prop<Scope> content = prop();
+    }
+
+    static final class PageScope extends Scope {
+        final Prop<String> shown = prop("");
+    }
+
+    static final class App extends CubeApplication {
+
+        final List<String> log = new ArrayList<>();
+        RootScope root;
+        boolean signedIn;
+        int homeFailures;
+        int detailFailures;
+        Error homeError;
+        boolean loop;
+
+        @Override
+        public CubePlace getRootPlace() {
+            return Places.ROOT;
+        }
+
+        @Override
+        public void updateHistory() {
+            // NOOP
+        }
+
+        @Override
+        public ClientStorage clientSessionStore() {
+            return null;
+        }
+
+        @Override
+        public ClientStorage clientPersistentStore() {
+            return null;
+        }
+
+        @Override
+        protected Map<Integer, CubePresenter> createPresenterMap() {
+            return new HashMap<>();
+        }
+    }
+
+    static class Presenter extends AbstractCubePresenter<App> {
+
+        final String name;
+        final PageScope scope = bind(new PageScope());
+        boolean released;
+
+        Presenter(App app, String name) {
+            super(app);
+            this.name = name;
+        }
+
+        @Override
+        public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+            app.log.add(name + (initialization ? "+" : ""));
+            if (deepest) {
+                app.root.content.set(this.scope); // the root's slot
+            }
+            return true;
+        }
+
+        @Override
+        public void release() {
+            released = true;
+            app.log.add(name + "-");
+        }
+    }
+
+    static final class RootPresenter extends Presenter {
+
+        RootPresenter(App app) {
+            super(app, "root");
+            app.root = bind(new RootScope());
+        }
+
+        @Override
+        public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+            app.log.add(name + (initialization ? "+" : ""));
+            return true;
+        }
+    }
+
+    /** The open area: a signed-in user is sent to the home, as a guard does. */
+    static final class OpenPresenter extends Presenter {
+
+        OpenPresenter(App app) {
+            super(app, "open");
+        }
+
+        @Override
+        public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+            if (app.signedIn) {
+                app.log.add("open redirects");
+                return app.navigate(Places.HOME, app.newIntent());
+            }
+            return super.applyParameters(intent, initialization, deepest);
+        }
+    }
+
+    /** The home: fails to open while {@code homeFailures} lasts; shows what it is asked for. */
+    static final class HomePresenter extends Presenter {
+
+        HomePresenter(App app) {
+            super(app, "home");
+        }
+
+        @Override
+        public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+            super.applyParameters(intent, initialization, deepest);
+            this.scope.shown.set(deepest ? "own panels" : "a detail");
+            if (app.loop) {
+                return app.navigate(Places.LOOP, app.newIntent());
+            }
+            if (initialization && app.homeError != null) {
+                throw app.homeError;
+            }
+            if (initialization && app.homeFailures > 0) {
+                throw new IllegalStateException("home failed, " + app.homeFailures--);
+            }
+            return true;
+        }
+    }
+
+    /** A detail under the home: fails to open while {@code detailFailures} lasts. */
+    static final class DetailPresenter extends Presenter {
+
+        DetailPresenter(App app) {
+            super(app, "detail");
+        }
+
+        @Override
+        public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
+            super.applyParameters(intent, initialization, deepest);
+            if (initialization && app.detailFailures > 0) {
+                app.detailFailures--;
+                throw new IllegalStateException("detail failed");
+            }
+            return true;
+        }
+    }
+
+    static final class Places {
+        static final CubePlace ROOT = CubePlace.root("root", RootPresenter::new);
+        static final CubePlace OPEN = ROOT.child("open", OpenPresenter::new);
+        static final CubePlace HOME = ROOT.child("home", HomePresenter::new);
+        static final CubePlace DETAIL = HOME.child("detail", DetailPresenter::new);
+        static final CubePlace LOOP = ROOT.child("loop", (App a) -> new HomePresenter(a));
+    }
+
+    private static App appAt(CubePlace place) {
+        var app = new App();
+        assertTrue(app.navigate(place, app.newIntent()));
+        app.log.clear();
+        return app;
+    }
+
+    private static Presenter presenterAt(App app, CubePlace place) {
+        return (Presenter) app.presenterMap.get(place.getId());
+    }
+
+    private static void assertLive(App app, CubePlace... places) {
+        assertEquals(places.length, app.presenterMap.size());
+        for (var place : places) {
+            assertFalse(place + " released while live", presenterAt(app, place).released);
+        }
+    }
+
+    @Test
+    public void aHomeThatFailsAfterSignIn_leavesTheLoginAsItWas_andNoGuardRuns() {
+        var app = appAt(Places.OPEN);
+        var openScope = presenterAt(app, Places.OPEN).scope;
+        var redraws = new int[1];
+        app.root.setUpdater(() -> redraws[0]++);
+        app.signedIn = true; // the sign-in sets the user, then goes to the home
+        app.homeFailures = 1;
+
+        var caught = assertThrows(IllegalStateException.class, () -> app.navigate(Places.HOME, app.newIntent()));
+
+        assertEquals("home failed, 1", caught.getMessage());
+        assertEquals(0, caught.getSuppressed().length);
+        assertNull(app.navigation);
+        assertLive(app, Places.ROOT, Places.OPEN);
+        assertSame("the root shows the open area again", openScope, app.root.content.get());
+        assertFalse("no guard ran on the way back", app.log.contains("open redirects"));
+        assertTrue("the home made for it is released", app.log.contains("home-"));
+        assertTrue("the restored root is drawn again", redraws[0] > 0);
+
+        // the application goes on answering
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+        assertLive(app, Places.ROOT, Places.HOME);
+    }
+
+    @Test
+    public void whatAReusedPresenterChanged_getsItsValueBack_andIsDrawnAgain() {
+        var app = appAt(Places.HOME);
+        var home = presenterAt(app, Places.HOME);
+        assertEquals("own panels", home.scope.shown.get());
+        var redraws = new int[1];
+        home.scope.setUpdater(() -> redraws[0]++);
+        app.detailFailures = 1;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
+
+        assertEquals("own panels", home.scope.shown.get());
+        assertSame(home.scope, app.root.content.get());
+        assertTrue(redraws[0] > 0);
+        assertLive(app, Places.ROOT, Places.HOME);
+        assertEquals(List.of("root", "home", "detail+", "detail-"), app.log);
+    }
+
+    @Test
+    public void aRestoredValueEqualToTheCurrentOne_asksForNoRedraw() {
+        var app = appAt(Places.HOME);
+        var home = presenterAt(app, Places.HOME);
+        var redraws = new int[1];
+        home.scope.setUpdater(() -> redraws[0]++);
+
+        PropJournal.open();
+        home.scope.shown.set("changed");
+        home.scope.shown.set("own panels"); // back to the first value before the undo
+        var before = redraws[0];
+        PropJournal.open()
+                .undo();
+
+        assertEquals("own panels", home.scope.shown.get());
+        assertEquals(before, redraws[0]);
+    }
+
+    @Test
+    public void anError_rollsBackAndGivesTheSlotBack() {
+        var app = appAt(Places.OPEN);
+        app.homeError = new AssertionError("boom");
+
+        assertThrows(AssertionError.class, () -> app.navigate(Places.HOME, app.newIntent()));
+
+        assertNull(app.navigation);
+        assertLive(app, Places.ROOT, Places.OPEN);
+        assertTrue(app.log.contains("home-"));
+
+        app.homeError = null;
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+    }
+
+    @Test
+    public void endlessRedirects_areStopped_andTheCompositionFromBeforeTheFirstComesBack() {
+        var app = appAt(Places.OPEN);
+        var openScope = presenterAt(app, Places.OPEN).scope;
+        app.loop = true;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.LOOP, app.newIntent()));
+
+        assertNull(app.navigation);
+        assertLive(app, Places.ROOT, Places.OPEN);
+        assertSame(openScope, app.root.content.get());
+        app.loop = false;
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+        assertLive(app, Places.ROOT, Places.HOME);
+    }
+
+    @Test
+    public void aNavigationThatGoesThrough_leavesNothingRecorded() {
+        var app = appAt(Places.OPEN);
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+        var home = presenterAt(app, Places.HOME);
+
+        home.scope.shown.set("after");
+        // a later failed navigation must not bring back what was changed between navigations
+        app.detailFailures = 1;
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
+        assertEquals("after", home.scope.shown.get());
+    }
+}

@@ -47,7 +47,9 @@ public final class StoreMessages {
     public static final String CONNECTION_RETRY_NOW = "connection.retryNow";
     public static final String ERROR_ACCESS_DENIED = "error.accessDenied";
     public static final String ERROR_CART_EMPTY_PURCHASE = "error.cart.emptyPurchase";
+    public static final String ERROR_CART_PRICES_CHANGED = "error.cart.pricesChanged";
     public static final String ERROR_CART_PRODUCT_NOT_FOUND = "error.cart.productNotFound";
+    public static final String ERROR_CART_QUANTITY_ABOVE_MAXIMUM = "error.cart.quantityAboveMaximum";
     public static final String ERROR_CART_QUANTITY_AT_LEAST_ONE = "error.cart.quantityAtLeastOne";
     public static final String ERROR_CART_QUANTITY_BELOW_ONE = "error.cart.quantityBelowOne";
     public static final String ERROR_CART_QUANTITY_MALFORMED = "error.cart.quantityMalformed";
@@ -148,7 +150,9 @@ public final class StoreMessages {
         enus.put(CONNECTION_RETRY_NOW, "Retry now");
         enus.put(ERROR_ACCESS_DENIED, "Access denied: {reason}");
         enus.put(ERROR_CART_EMPTY_PURCHASE, "The cart must have at least one item to complete a purchase.");
+        enus.put(ERROR_CART_PRICES_CHANGED, "The prices have changed. Check the new total and buy again to confirm.");
         enus.put(ERROR_CART_PRODUCT_NOT_FOUND, "Product not found in the database.");
+        enus.put(ERROR_CART_QUANTITY_ABOVE_MAXIMUM, "A cart holds at most {max} of each product: the quantity was kept at that.");
         enus.put(ERROR_CART_QUANTITY_AT_LEAST_ONE, "The quantity of items in the cart must be at least 1 (one).");
         enus.put(ERROR_CART_QUANTITY_BELOW_ONE, "Some products have a quantity of less than one item. Unable to purchase.");
         enus.put(ERROR_CART_QUANTITY_MALFORMED, "The quantity value is malformed.");
@@ -246,7 +250,9 @@ public final class StoreMessages {
         ptbr.put(CONNECTION_RETRY_NOW, "Tentar agora");
         ptbr.put(ERROR_ACCESS_DENIED, "Acesso negado: {reason}");
         ptbr.put(ERROR_CART_EMPTY_PURCHASE, "O carrinho precisa ter pelo menos um item para concluir a compra.");
+        ptbr.put(ERROR_CART_PRICES_CHANGED, "Os pre\u00e7os mudaram. Confira o novo total e compre de novo para confirmar.");
         ptbr.put(ERROR_CART_PRODUCT_NOT_FOUND, "Produto n\u00e3o encontrado no banco de dados.");
+        ptbr.put(ERROR_CART_QUANTITY_ABOVE_MAXIMUM, "Um carrinho leva no m\u00e1ximo {max} de cada produto: a quantidade ficou nesse valor.");
         ptbr.put(ERROR_CART_QUANTITY_AT_LEAST_ONE, "A quantidade de itens no carrinho deve ser de pelo menos 1 (um).");
         ptbr.put(ERROR_CART_QUANTITY_BELOW_ONE, "Alguns produtos t\u00eam quantidade menor que um item. N\u00e3o \u00e9 poss\u00edvel comprar.");
         ptbr.put(ERROR_CART_QUANTITY_MALFORMED, "O valor da quantidade est\u00e1 mal formado.");

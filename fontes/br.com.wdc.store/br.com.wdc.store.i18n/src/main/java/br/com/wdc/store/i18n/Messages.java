@@ -156,9 +156,19 @@ public final class Messages {
         return Message.of(StoreMessages.ERROR_CART_EMPTY_PURCHASE);
     }
 
+    /** The prices have changed. Check the new total and buy again to confirm. */
+    public static Message errorCartPricesChanged() {
+        return Message.of(StoreMessages.ERROR_CART_PRICES_CHANGED);
+    }
+
     /** Product not found in the database. */
     public static Message errorCartProductNotFound() {
         return Message.of(StoreMessages.ERROR_CART_PRODUCT_NOT_FOUND);
+    }
+
+    /** A cart holds at most &#123;max&#125; of each product: the quantity was kept at that. */
+    public static Message errorCartQuantityAboveMaximum(Object max) {
+        return Message.of(StoreMessages.ERROR_CART_QUANTITY_ABOVE_MAXIMUM, "max", max);
     }
 
     /** The quantity of items in the cart must be at least 1 (one). */

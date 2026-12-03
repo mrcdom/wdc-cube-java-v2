@@ -67,6 +67,8 @@
   "error.cart.emptyPurchase": "The cart must have at least one item to complete a purchase.",
   "error.cart.productNotFound": "Product not found in the database.",
   "error.cart.quantityBelowOne": "Some products have a quantity of less than one item. Unable to purchase.",
+  "error.cart.pricesChanged": "The prices have changed. Check the new total and buy again to confirm.",
+  "error.cart.quantityAboveMaximum": "A cart holds at most {max} of each product: the quantity was kept at that.",
   "error.home.productNotFound": "Product code not found.",
   "error.home.receiptNotFound": "Receipt code not found.",
   "error.home.productRequired": "Product code is a required argument.",

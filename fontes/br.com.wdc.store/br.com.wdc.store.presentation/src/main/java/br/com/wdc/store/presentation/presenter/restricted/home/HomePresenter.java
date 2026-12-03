@@ -30,6 +30,12 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
 
     private static final Log LOG = Log.getLogger(HomePresenter.class);
 
+    /** The most purchases one page shows, whatever the view measures: the repository's row cap. */
+    public static final int MAX_PAGE_SIZE = 1_000;
+
+    /** The last page asked for that is taken as it is; past it, this one ({@code page * pageSize} stays an int). */
+    public static final int MAX_PAGE = 1_000_000;
+
     // :: Public Instance Fields
 
     public final HomeScope scope = bind(new HomeScope());
@@ -54,7 +60,7 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
         this.onCartChangeListenerRemover = ThrowingRunnable.noop();
 
         this.scope.onExit = action(1, this::exit);
-        this.scope.onOpenCart = action(2, () -> new CartKeys(this.app).flip());
+        this.scope.onOpenCart = action(2, this::openCart);
 
         // The segments' actions: same codes as when each panel had a presenter, now on the segment's own view
         var products = this.productsPanel;
@@ -62,7 +68,7 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
 
         var purchases = this.purchasesPanel;
         purchases.onOpenReceipt = actionOf(purchases, 1, FormParam.asLong("p.purchaseId"), this::openReceipt);
-        purchases.onPageChange = actionOf(purchases, 2, FormParam.asInteger("p.page"), this::changePage);
+        purchases.onPageChange = actionOf(purchases, 2, FormParam.asInteger("p.page"), this::turnPage);
         purchases.onItemSizeCapacityChanged = actionOf(purchases, 3, FormParam.asInteger("p.capacity"),
                 this::changeItemSizeCapacity);
     }
@@ -161,6 +167,9 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
                 this.cart.addProduct(product, entry.getValue());
             } catch (ProductNotFoundException caught) {
                 LOG.info("restoreCart: product {} is no longer available", entry.getKey());
+            } catch (RuntimeException caught) {
+                // the cart is a convenience: a product that cannot be read now does not keep the user out of the Home
+                LOG.warn("restoreCart: product {} could not be read: {}", entry.getKey(), caught.toString());
             }
         }
     }
@@ -175,7 +184,13 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
         }
     }
 
+    private void openCart() {
+        this.clearError();
+        new CartKeys(this.app).flip();
+    }
+
     private void openReceipt(Long purchaseId) {
+        this.clearError();
         if (purchaseId == null || purchaseId < 0) {
             this.alertPurchaseIdRequired();
             LOG.warn("openReceipt: {}", this.scope.errorMessage.get());
@@ -193,6 +208,7 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
     }
 
     private void openProduct(Long productId) {
+        this.clearError();
         if (productId == null || productId < 0) {
             this.alertProductIdRequired();
             LOG.warn("openProduct: {}", this.scope.errorMessage.get());
@@ -210,6 +226,7 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
     }
 
     private void exit() {
+        this.clearError();
         this.cart.clear();
         this.app.clientSessionStore().remove(StorageKeys.CART);
         this.app.setSubject(null);
@@ -229,6 +246,12 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
     }
 
     // :: Messages
+
+    /** What the last action complained about is over when the user does something else. */
+    private void clearError() {
+        this.scope.errorCode.set(0);
+        this.scope.errorMessage.set(null);
+    }
 
     private void alertProductNotFound() {
         this.scope.errorCode.set(3);
@@ -265,11 +288,16 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Purchases panel
 
+    private void turnPage(Integer page) {
+        this.clearError();
+        this.changePage(page);
+    }
+
     private void changePage(Integer page) {
         if (page == null) {
             return;
         }
-        this.purchasesPanel.page.set(Math.max(0, page));
+        this.purchasesPanel.page.set(Math.max(0, Math.min(page, MAX_PAGE)));
         this.loadPurchases();
     }
 
@@ -280,7 +308,7 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
         if (capacity == null) {
             return;
         }
-        int newPageSize = Math.max(1, capacity);
+        int newPageSize = Math.max(1, Math.min(capacity, MAX_PAGE_SIZE));
         if (newPageSize != this.purchasesPanel.pageSize.get()) {
             this.purchasesPanel.pageSize.set(newPageSize);
             this.purchasesPanel.page.set(0);
