@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.apache.commons.lang3.StringUtils;
 
+import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.framework.commons.lang.CoerceUtils;
 import br.com.wdc.framework.domain.pagination.Page;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
@@ -68,7 +69,8 @@ public class PurchasesPageQuery extends ResourceQuery<Page<PurchaseInfo>> {
         return new Purchase()
                 .withId(pv.i64)
                 .withBuyDate(pv.offsetDateTime)
-                .withItems(Collections.singletonList(itemPrj));
+                .withItems(pv.singletonList(itemPrj, new PurchaseItemCriteria())
+                        .withLimit(PurchaseRepository.MAX_ITEMS));
     }
 
     private static PurchaseInfo purchaseInfoOf(Purchase src) {

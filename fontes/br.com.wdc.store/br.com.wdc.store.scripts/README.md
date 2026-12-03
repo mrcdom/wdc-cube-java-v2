@@ -37,7 +37,7 @@ new DBCreate()
 
 Each index sits next to its table with a comment naming the `OrderBy` of the criteria it serves (e.g. `IX_PRODUCT_PRICE` for `CHEAPEST_FIRST` and `MOST_EXPENSIVE_FIRST`): a new ordering comes in together with the index that supports it.
 
-Column types that differ between the databases are chosen per dialect: in `EN_PRODUCT`, `NAME` is `VARCHAR_IGNORECASE` on H2 and `TEXT` on PostgreSQL, and `IMAGE` is `VARBINARY` on H2 and `BYTEA` on PostgreSQL.
+Column types that differ between the databases are chosen per dialect: in `EN_PRODUCT`, `NAME` is `VARCHAR` on H2 and `TEXT` on PostgreSQL — compared as written on both, a search that ignores case says so (`ilike`, `containing`) — and `IMAGE` is `VARBINARY` on H2 and `BYTEA` on PostgreSQL.
 
 `DBCreate` is called by the backend at startup (`BusinessContext`, after `StoreRepositoryBootstrap.initialize`, with `withReset()` when `database.reset = true`) and by the development endpoint `DevDbResetController`.
 

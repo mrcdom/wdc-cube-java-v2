@@ -75,4 +75,25 @@ public final class RowCap {
             throw new InvalidRequestException("pageSize must be between 1 and " + MAX_ROWS);
         }
     }
+
+    /**
+     * For a repository's check of the projections it is asked for: the collection {@code name} of a row may grow so
+     * that it must be asked with a limit, of at most {@code max} rows — a slice the caller pages with its offset. A
+     * collection not projected ({@code null} or empty) asks for nothing.
+     *
+     * @throws InvalidRequestException if the collection is projected without a limit, or with one above {@code max}
+     */
+    public static void requireLimit(java.util.Collection<?> collection, String name, int max) {
+        if (collection == null || collection.isEmpty()) {
+            return;
+        }
+        var limit = collection instanceof br.com.wdc.framework.commons.util.HasSlice slice ? slice.getLimit() : null;
+        if (limit == null || limit < 1) {
+            throw new InvalidRequestException("the collection '" + name + "' must be asked with a limit (at most " + max
+                    + ")");
+        }
+        if (limit > max) {
+            throw new InvalidRequestException("the 'limit' of the collection '" + name + "' must be at most " + max);
+        }
+    }
 }

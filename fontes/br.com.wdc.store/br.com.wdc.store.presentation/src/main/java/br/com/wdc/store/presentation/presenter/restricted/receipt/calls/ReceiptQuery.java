@@ -1,8 +1,8 @@
 package br.com.wdc.store.presentation.presenter.restricted.receipt.calls;
 
 import java.util.ArrayList;
-import java.util.Collections;
 
+import br.com.wdc.store.domain.purchaseitem.PurchaseItemCriteria;
 import br.com.wdc.framework.domain.projection.ProjectionValues;
 import br.com.wdc.framework.domain.resource.ResourceQuery;
 import br.com.wdc.store.domain.purchase.Purchase;
@@ -60,7 +60,8 @@ public class ReceiptQuery extends ResourceQuery<ReceiptForm> {
         var pv = ProjectionValues.INSTANCE;
         return new Purchase()
                 .withBuyDate(pv.offsetDateTime)
-                .withItems(Collections.singletonList(ReceiptItem.projection()));
+                .withItems(pv.singletonList(ReceiptItem.projection(), new PurchaseItemCriteria())
+                        .withLimit(PurchaseRepository.MAX_ITEMS));
     }
 
     private static ReceiptForm receiptOf(Purchase src) {

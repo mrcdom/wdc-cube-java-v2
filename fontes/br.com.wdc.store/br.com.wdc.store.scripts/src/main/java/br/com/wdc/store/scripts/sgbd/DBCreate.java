@@ -109,6 +109,7 @@ public class DBCreate {
 
 		upgradePasswordsToVerifiers();
 		upgradeLoginKeys();
+		productNameAsWritten();
 		widenSessionLogin();
 		// a user written without roles is a customer — also in a database created before the default
 		dsl.execute("ALTER TABLE EN_USER ALTER COLUMN ROLES SET DEFAULT 'CUSTOMER'");
@@ -262,6 +263,29 @@ public class DBCreate {
 		LOG.info("EN_USER: logins made unique whatever the case ({} users)", keys.size());
 	}
 
+	/**
+	 * A product's name is compared as written: an H2 database from before kept it {@code VARCHAR_IGNORECASE}, where
+	 * {@code name = 'wilson ball'} found "Wilson Ball" — PostgreSQL's {@code TEXT} does not.
+	 */
+	private void productNameAsWritten() {
+		if (dsl.dialect() == SQLDialect.POSTGRES) {
+			return; // TEXT was always compared as written
+		}
+		// the type as the database names it: jOOQ's metadata reads VARCHAR_IGNORECASE as a plain VARCHAR
+		String typeName;
+		try (var rs = connection.getMetaData()
+				.getColumns(null, null, "EN_PRODUCT", "NAME")) {
+			typeName = rs.next() ? rs.getString("TYPE_NAME") : null;
+		} catch (SQLException e) {
+			throw new IllegalStateException("Reading the type of EN_PRODUCT.NAME", e);
+		}
+		if (typeName != null && typeName.toUpperCase(Locale.ROOT)
+				.contains("IGNORECASE")) {
+			dsl.execute("ALTER TABLE EN_PRODUCT ALTER COLUMN NAME SET DATA TYPE VARCHAR(1000000)");
+			LOG.info("EN_PRODUCT.NAME: compared as written");
+		}
+	}
+
 	/** A session's login is as wide as the user's: a database from before held 100 characters. */
 	private void widenSessionLogin() {
 		var userName = column("EN_USER_SESSION", "USERNAME");
@@ -311,7 +335,9 @@ public class DBCreate {
 
 	private void createTableProduct() {
 		boolean isPostgres = dsl.dialect() == SQLDialect.POSTGRES;
-		String nameType  = isPostgres ? "TEXT"  : "VARCHAR_IGNORECASE(1000000)";
+		// the name as written, on both databases: a comparison or an order of names is the same on H2 and PostgreSQL;
+		// a search that ignores case says so (ilike, containing)
+		String nameType  = isPostgres ? "TEXT"  : "VARCHAR(1000000)";
 		String imageType = isPostgres ? "BYTEA" : "VARBINARY(1000000)";
 		String descType  = isPostgres ? "TEXT"  : "VARCHAR(1000000)";
 		dsl.execute("""

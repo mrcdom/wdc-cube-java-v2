@@ -36,6 +36,7 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
             .setTableFactory(EN_PURCHASE::as)
             .setDSLContextSupplier(PurchaseRepositoryImpl::dsl)
             .setOrdering(PurchaseRepositoryImpl::orderingOf)
+            .setProjectionCheck(PurchaseRepositoryImpl::checkProjection)
             .addI64("id", p -> p.id(), (p, v) -> p.withId(v), t -> t.ID)
             .addLdt("buyDate", p -> p.buyDate(), (p, v) -> p.withBuyDate(v), t -> t.BUYDATE)
             .lazy(qb -> {
@@ -75,6 +76,32 @@ public class PurchaseRepositoryImpl extends BaseRepositoryImpl  implements Purch
      * not be of this type — in that case, as with no order asked for, by key.
      * </p>
      */
+    /**
+     * What a query that starts from the purchases must not be asked for.
+     * <ul>
+     * <li>The items of a purchase without a limit: nothing bounds how many items a purchase has, so they are asked as a
+     * slice of at most {@link PurchaseRepository#MAX_ITEMS}, paged with its offset.</li>
+     * <li>The items of a purchase with the purchase's items again: an item's purchase is the way back of the
+     * purchase's items, so each of the N items would carry all N — and the way round could be followed again from
+     * there. Refusing the first turn leaves none. (The repository of items says the same of the queries that start
+     * from it.)</li>
+     * </ul>
+     */
+    private static void checkProjection(Purchase projection) {
+        var items = projection.items();
+        if (items == null) {
+            return;
+        }
+        RowCap.requireLimit(items, "items", PurchaseRepository.MAX_ITEMS);
+        for (var item : items) {
+            var purchase = item == null ? null : item.purchase();
+            if (purchase != null && purchase.items() != null && !purchase.items()
+                    .isEmpty()) {
+                throw new InvalidRequestException("The items of a purchase do not bring its items again");
+            }
+        }
+    }
+
     public static List<SortField<?>> orderingOf(EnPurchase t, Object criteriaObj) {
         if (!(criteriaObj instanceof PurchaseCriteria criteria) || criteria.orderBy() == null) {
             return List.of(t.ID.asc()); // none asked for: by key — a slice of rows in no order is no page
