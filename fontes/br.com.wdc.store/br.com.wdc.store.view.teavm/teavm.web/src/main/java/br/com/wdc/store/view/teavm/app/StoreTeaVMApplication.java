@@ -232,53 +232,59 @@ public class StoreTeaVMApplication extends StoreApplication {
     /**
      * Starts the application. Tries to restore the previous session through the refresh token.
      * If it succeeds, navigates straight to home; otherwise, goes to login.
+     * <p>
+     * As an action of the application, one at a time with the others: the restore and the first navigation wait on the
+     * network, and a click meanwhile waits for them instead of running in the middle of the navigation, whose journal
+     * would take its changes for the navigation's own and undo them if the navigation failed.
      */
     public void start() {
         Console.log("StoreTeaVMApplication starting...");
-        new Thread(() -> {
-            try {
-                var authService = (TeaVMAuthenticationService) AuthenticationService.BEAN.get();
-                AuthResult restored = authService.tryRestore();
-                if (restored != null && restored.userId() != null) {
-                    // Restore the subject
-                    var users = UserRepository.BEAN.get().fetch(new UserCriteria()
-                            .withUserId(restored.userId())
-                            .withProjection(Subject.projection()), 0, 1);
-                    if (!users.isEmpty()) {
-                        setSubject(Subject.create(users.get(0)));
-                    }
-                }
-            } catch (Exception e) {
-                LOG.warn("Session restore failed: " + e.getMessage());
-            }
+        new Thread(() -> this.runExclusively(this::restoreAndNavigate)).start();
+    }
 
-            // Navigate to the URL hash if present, otherwise to root
-            var hash = getLocationHash();
-            if (hash != null && hash.startsWith("#") && hash.length() > 1) {
-                // On boot the secret is new (F5 generates another one), so strip any old signature
-                var location = intentSigner.stripSignature(hash.substring(1));
+    private void restoreAndNavigate() {
+        try {
+            var authService = (TeaVMAuthenticationService) AuthenticationService.BEAN.get();
+            AuthResult restored = authService.tryRestore();
+            if (restored != null && restored.userId() != null) {
+                // Restore the subject
+                var users = UserRepository.BEAN.get().fetch(new UserCriteria()
+                        .withUserId(restored.userId())
+                        .withProjection(Subject.projection()), 0, 1);
+                if (!users.isEmpty()) {
+                    setSubject(Subject.create(users.get(0)));
+                }
+            }
+        } catch (Exception e) {
+            LOG.warn("Session restore failed: " + e.getMessage());
+        }
+
+        // Navigate to the URL hash if present, otherwise to root
+        var hash = getLocationHash();
+        if (hash != null && hash.startsWith("#") && hash.length() > 1) {
+            // On boot the secret is new (F5 generates another one), so strip any old signature
+            var location = intentSigner.stripSignature(hash.substring(1));
+            try {
+                this.go(location);
+            } catch (Exception e) {
+                LOG.warn("Failed to navigate to hash '" + location + "': " + e.getMessage());
+                new RootKeys(this).flip();
+            }
+        } else {
+            // Tauri native: the WebView starts without a hash — restores the last saved intent.
+            // In the browser this only happens on the first visit; in that case savedIntent is null.
+            var savedIntent = persistentStore.get("session.intent");
+            if (savedIntent != null && !savedIntent.isBlank() && !savedIntent.startsWith("login")) {
                 try {
-                    this.go(location);
+                    this.go(savedIntent);
                 } catch (Exception e) {
-                    LOG.warn("Failed to navigate to hash '" + location + "': " + e.getMessage());
+                    LOG.warn("Failed to restore intent '" + savedIntent + "': " + e.getMessage());
                     new RootKeys(this).flip();
                 }
             } else {
-                // Tauri native: the WebView starts without a hash — restores the last saved intent.
-                // In the browser this only happens on the first visit; in that case savedIntent is null.
-                var savedIntent = persistentStore.get("session.intent");
-                if (savedIntent != null && !savedIntent.isBlank() && !savedIntent.startsWith("login")) {
-                    try {
-                        this.go(savedIntent);
-                    } catch (Exception e) {
-                        LOG.warn("Failed to restore intent '" + savedIntent + "': " + e.getMessage());
-                        new RootKeys(this).flip();
-                    }
-                } else {
-                    new RootKeys(this).flip();
-                }
+                new RootKeys(this).flip();
             }
-        }).start();
+        }
     }
 
     @Override
