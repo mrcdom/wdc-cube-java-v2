@@ -76,6 +76,10 @@ public class ClientConformanceTest {
         this.fixture = fixture;
     }
 
+    /**
+     * The host listens on the loopback only, and the client goes to that same address: "localhost" may resolve to the
+     * IPv6 loopback first, where another server on the same port number would answer instead.
+     */
     @Before
     public void startHost() {
         host = Javalin.create(config -> {
@@ -88,7 +92,7 @@ public class ClientConformanceTest {
                     }
                 });
             });
-        }).start(0);
+        }).start("127.0.0.1", 0);
     }
 
     @After
@@ -108,7 +112,7 @@ public class ClientConformanceTest {
                 // connect() returns once the handshake is answered: it runs while the fixture plays the host
                 client = CompletableFuture.supplyAsync(() -> {
                     try {
-                        return HostClient.connect("http://localhost:" + host.port(), storage);
+                        return HostClient.connect("http://127.0.0.1:" + host.port(), storage);
                     } catch (IOException | InterruptedException failed) {
                         throw new IllegalStateException(failed);
                     }

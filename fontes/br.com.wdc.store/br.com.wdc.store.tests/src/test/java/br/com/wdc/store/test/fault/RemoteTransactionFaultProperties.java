@@ -32,7 +32,7 @@ import net.jqwik.api.statistics.Statistics;
 
 /**
  * Writes through the REST API, in remote transactions and outside them, over a network that loses requests and
- * responses, or delivers a request twice ({@link FaultProxy}). What the client was told must be what the database holds:
+ * responses, delivers a request twice, or has a gateway answer 502 in place of the server ({@link FaultProxy}). What the client was told must be what the database holds:
  * <ul>
  * <li>a block that returned committed all of its writes, each once;</li>
  * <li>a block that failed with an answer from the server committed none;</li>
@@ -161,7 +161,7 @@ class RemoteTransactionFaultProperties {
     @Provide
     Arbitrary<List<Fault>> faults() {
         return Arbitraries.frequency(Tuple.of(6, Fault.PASS), Tuple.of(1, Fault.DROP_REQUEST), Tuple.of(1,
-                Fault.DROP_RESPONSE), Tuple.of(1, Fault.DUPLICATE))
+                Fault.DROP_RESPONSE), Tuple.of(1, Fault.DUPLICATE), Tuple.of(1, Fault.BAD_GATEWAY))
                 .list()
                 .ofMaxSize(12);
     }

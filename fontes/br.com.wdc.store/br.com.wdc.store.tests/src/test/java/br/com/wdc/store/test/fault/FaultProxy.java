@@ -14,8 +14,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * An HTTP/1.1 proxy between a client and the server under test that does what a network and an HTTP client do: loses a
- * request before it arrives, or a response after the server carried the request out, or sends a request twice. What happens to each request
+ * An HTTP/1.1 proxy between a client and the server under test that does what a network, a gateway and an HTTP client
+ * do: loses a request before it arrives, or a response after the server carried the request out, answers 502 in place
+ * of the server's answer, or sends a request twice. What happens to each request
  * comes from a {@linkplain #plan plan}, one fault per request in the order they arrive, then {@link Fault#PASS}.
  *
  * <p>
@@ -33,8 +34,17 @@ final class FaultProxy implements AutoCloseable {
         /** The server carries the request out, and the connection drops before its response gets back. */
         DROP_RESPONSE,
         /** The request reaches the server twice, as when a client sends it again by itself; the second answer comes back. */
-        DUPLICATE
+        DUPLICATE,
+        /**
+         * The server carries the request out, and a gateway answers 502 in its place: an answer came, but not the
+         * server's.
+         */
+        BAD_GATEWAY
     }
+
+    private static final byte[] BAD_GATEWAY_RESPONSE = ("HTTP/1.1 502 Bad Gateway\r\n"
+            + "Content-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Gateway")
+            .getBytes(StandardCharsets.ISO_8859_1);
 
     private final int upstreamPort;
     private final ServerSocket server;
@@ -115,6 +125,9 @@ final class FaultProxy implements AutoCloseable {
                 }
                 if (fault == Fault.DROP_RESPONSE) {
                     return;
+                }
+                if (fault == Fault.BAD_GATEWAY) {
+                    response = BAD_GATEWAY_RESPONSE;
                 }
                 if (!keepAlive) {
                     client.getOutputStream().write(response);

@@ -38,6 +38,12 @@ public final class RepositoryApiRoutes {
     public static void configure(JavalinConfig config, String prefix) {
         ApiResponseHeaders.configure(config, prefix);
 
+        // A request whose body the route did not read to the end (a commit, a rollback, a route that refused the
+        // request first): the server cannot keep the connection, since the rest of the body may still be on its way, and
+        // closes it after the response. It says so in the response, or a client sends its next request on a connection
+        // that is already closing, and gets no answer
+        config.routes.after(prefix + "/api/*", RepositoryApiRoutes::closeIfBodyUnread);
+
         var authService = AuthenticationService.BEAN.get();
         if (authService != null) {
             // Public authentication endpoints
@@ -142,6 +148,13 @@ public final class RepositoryApiRoutes {
             }
             delegate.handle(ctx);
         };
+    }
+
+    /** Marks the response {@code Connection: close} when the request's body was not read to its end. */
+    private static void closeIfBodyUnread(Context ctx) throws java.io.IOException {
+        if (ctx.req().getContentLengthLong() != 0 && !ctx.req().getInputStream().isFinished()) {
+            ctx.header("Connection", "close");
+        }
     }
 
     /**
