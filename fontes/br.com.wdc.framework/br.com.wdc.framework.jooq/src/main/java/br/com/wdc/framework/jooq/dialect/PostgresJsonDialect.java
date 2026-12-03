@@ -91,6 +91,11 @@ public final class PostgresJsonDialect implements JsonDialect {
     }
 
     @Override
+    public boolean supportsCorrelatedDerivedTable() {
+        return true;
+    }
+
+    @Override
     public boolean supportsOrderedAggregation() {
         return true;
     }

@@ -79,6 +79,20 @@ public interface JsonDialect {
     }
 
     /**
+     * Whether a derived table inside a correlated subquery may refer to the outer row. Where it may (PostgreSQL), the
+     * slice of a collection is cut in a derived table and aggregated from it, reading the rows once; where it may not
+     * (H2 answers that the outer column is not found), the slice is an {@code IN} over the primary key.
+     *
+     * <p>
+     * H2, up to 2.5.252, takes neither this nor {@code LATERAL}: its issues 1934 ("Column a.ID not found") and 1816
+     * ("Add support for LATERAL / APPLY"), both open. Worth trying again when one of them closes.
+     * </p>
+     */
+    default boolean supportsCorrelatedDerivedTable() {
+        return false;
+    }
+
+    /**
      * Initialization hook (e.g. registering custom SQL functions in H2).
      * Called once during bootstrap.
      *
