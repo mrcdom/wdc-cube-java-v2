@@ -213,7 +213,7 @@ sequenceDiagram
     participant A as DataAccess
     participant R as Repository
     C->>Ctl: POST /api/repo/purchase/fetch {criteria, projection}
-    Ctl->>A: POLICY.accessFor(requester)
+    Ctl->>A: SecurityEnforcer.accessTo(POLICY)
     Ctl->>A: prepareRead(criteria)
     Note over A: projected fields seen by some grant?<br/>filtered fields read by one grant?<br/>row groups added to anyOf (also inside collections)<br/>row-check fields added to the projection
     A-->>Ctl: ReadPlan (or 403)
@@ -224,7 +224,7 @@ sequenceDiagram
     Ctl-->>C: items
 ```
 
-The controller calls one `DataAccess` method per operation — `prepareRead`, `restrictCount`, `checkCreate`, `checkUpdate` (with a loader for the stored row; a row no grant reaches is answered as one that does not exist, "nothing updated", like a delete that restricts it away), `restrictDelete` — and nothing else: the policies are the only authorization of the REST API. Without an `AuthenticationService` (local and test modes) there is no requester, and `accessFor(null)` lets everything through.
+The controller calls one `DataAccess` method per operation — `prepareRead`, `restrictCount`, `checkCreate`, `checkUpdate` (with a loader for the stored row; a row no grant reaches is answered as one that does not exist, "nothing updated", like a delete that restricts it away), `restrictDelete` — and nothing else: the policies are the only authorization of the REST API. Without an `AuthenticationService` (local and test modes) there is no requester, and the controller gets `unrestrictedAccess()`, which lets everything through; `accessFor(null)` is refused, so a missing requester never reads as security being off.
 
 ### Where the pieces live
 

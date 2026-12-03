@@ -414,7 +414,7 @@ public class ProductApiController {
 
     /** What the requester may do with this entity, by {@link ProductDataPolicy}; without security, everything. */
     private static DataAccess<Product, ProductCriteria> access() {
-        return ProductDataPolicy.POLICY.accessFor(SecurityEnforcer.requireAuthenticated());
+        return SecurityEnforcer.accessTo(ProductDataPolicy.POLICY);
     }
 
     /** The row by id, through the same rules as a fetch; {@code null} when absent or out of reach. */

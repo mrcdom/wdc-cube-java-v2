@@ -182,27 +182,18 @@ You never declare the key: whoever reads a row reads its key, and nobody writes 
 
 ### 3.4 Apply it in your endpoints
 
-Get the requester's access once per request, then make **one call per operation**. `accessFor(null)` means "no security" and lets everything through, so a missing requester must be refused **before** — when security is on, an unauthenticated request never reaches the policy:
+Get the requester's access once per request, then make **one call per operation**. `accessFor` takes the requester and refuses a missing one (`AccessDeniedException`); a host whose security is off asks for everything by name, with `unrestrictedAccess()`:
 
 ```java
 private static DataAccess<Purchase, PurchaseCriteria> access() {
-    return PurchaseDataPolicy.POLICY.accessFor(requester());
-}
-
-/** The requester; null only when no authentication service is registered (local and test modes). */
-private static SecurityContext requester() {
     if (AuthenticationService.BEAN.get() == null) {
-        return null;
+        return PurchaseDataPolicy.POLICY.unrestrictedAccess(); // local and test modes
     }
-    var sc = SecurityContext.CURRENT.get();
-    if (sc == null) {
-        throw new AccessDeniedException("Authentication required");
-    }
-    return sc;
+    return PurchaseDataPolicy.POLICY.accessFor(SecurityContext.CURRENT.get());
 }
 ```
 
-WDC Store keeps this helper in `SecurityEnforcer.requireAuthenticated()`.
+WDC Store keeps this helper in `SecurityEnforcer.accessTo(policy)`.
 
 | Endpoint | Call |
 |----------|------|

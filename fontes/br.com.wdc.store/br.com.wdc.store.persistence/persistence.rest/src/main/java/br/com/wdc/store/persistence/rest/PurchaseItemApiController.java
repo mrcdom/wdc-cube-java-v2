@@ -359,7 +359,7 @@ public class PurchaseItemApiController {
 
     /** What the requester may do with this entity, by {@link PurchaseItemDataPolicy}; without security, everything. */
     private static DataAccess<PurchaseItem, PurchaseItemCriteria> access() {
-        return PurchaseItemDataPolicy.POLICY.accessFor(SecurityEnforcer.requireAuthenticated());
+        return SecurityEnforcer.accessTo(PurchaseItemDataPolicy.POLICY);
     }
 
     /** The row by id, through the same rules as a fetch; {@code null} when absent or out of reach. */

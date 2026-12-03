@@ -25,7 +25,7 @@ There are **no secured repositories**. Where presenters run on the server, they 
 
 - One place per entity answers "who sees what", and a new entity needs a policy before it is exposed.
 - Server-side code can read more than any user may see; each query that takes an id from an event must be reviewed. This is the accepted price of removing the secured layer.
-- Without an `AuthenticationService` (local and test modes) `accessFor(null)` lets everything through.
+- Without an `AuthenticationService` (local and test modes) the access is `unrestrictedAccess()`, asked for by name; `accessFor(null)` is refused.
 
 ## Alternatives considered
 

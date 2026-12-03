@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import br.com.wdc.framework.domain.criteria.Criteria;
+import br.com.wdc.framework.domain.exception.AccessDeniedException;
 import br.com.wdc.framework.domain.security.SecurityContext;
 
 /**
@@ -86,18 +87,25 @@ public final class DataPolicy<E, C extends Criteria> {
     }
 
     /**
-     * What the requester may do. Without a security context — security is off, in local or test mode — the access is
-     * unrestricted.
+     * What the requester may do, by the grants of its roles. A missing requester is refused: being without security
+     * is said with {@link #unrestrictedAccess()}, never by a context that did not come.
+     *
+     * @throws AccessDeniedException without a requester
      */
     public DataAccess<E, C> accessFor(SecurityContext sc) {
         if (sc == null) {
-            return DataAccess.unrestricted(this);
+            throw new AccessDeniedException("Authentication required");
         }
         var grants = new ArrayList<DataGrant<E, C>>();
         for (var role : sc.roles()) {
             grants.addAll(grantsOf(role));
         }
         return new DataAccess<>(entity, sc, grants);
+    }
+
+    /** Everything, for a host whose security is off (local or test mode): every row, every field, every write. */
+    public DataAccess<E, C> unrestrictedAccess() {
+        return DataAccess.unrestricted(this);
     }
 
     public static final class Builder<E, C extends Criteria> {

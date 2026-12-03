@@ -395,7 +395,7 @@ public class UserApiController {
      * everything.
      */
     private static DataAccess<User, UserCriteria> access() {
-        return UserDataPolicy.POLICY.accessFor(SecurityEnforcer.requireAuthenticated());
+        return SecurityEnforcer.accessTo(UserDataPolicy.POLICY);
     }
 
     /** The user by id, through the same rules as a fetch; {@code null} when absent or out of reach. */
