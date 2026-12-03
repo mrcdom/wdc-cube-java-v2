@@ -462,7 +462,9 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
         if (entry != null) {
             verifyOwner(entry.owner, ownerKey);
             Finish action;
+            boolean beingRolledBack;
             synchronized (entry) {
+                beingRolledBack = entry.rollingBack;
                 if (entry.finished) {
                     action = Finish.ALREADY; // another thread finished it → treat as a retry
                 } else if (entry.inUse.get()) {
@@ -474,12 +476,14 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                                 "Remote transaction in use by a request: " + txId + "; try again");
                     }
                     entry.finished = true;
+                    entry.rollingBack = true;
                     closingInUse.put(txId, entry);
                     action = Finish.DEFERRED;
                 } else {
                     // finished, but still in the registry until its outcome is recorded: meanwhile the status says
                     // open, never unknown — the answer a client that lost the commit's response decides by
                     entry.finished = true;
+                    entry.rollingBack = rollback;
                     action = Finish.NOW;
                 }
             }
@@ -505,6 +509,11 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                 }
                 case ALREADY -> {
                     if (!outcomes.containsKey(txId)) {
+                        if (rollback && beingRolledBack) {
+                            // another rollback (a request's, the sweep's) is undoing it now: a rollback asked for is
+                            // what happens, so it is answered as done; a rollback that fails leaves nothing applied too
+                            return;
+                        }
                         // another request is finishing it right now: its outcome is not known yet
                         throw new TransactionConflictException("Remote transaction being finished: " + txId
                                 + "; try again");
@@ -651,6 +660,7 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
                 return false;
             }
             entry.finished = true;
+            entry.rollingBack = true;
             return true;
         }
     }
@@ -699,6 +709,8 @@ public final class RemoteTransactionCoordinatorImpl implements RemoteTransaction
         final AtomicBoolean inUse = new AtomicBoolean(false);
         /** Finished (or with a deferred rollback): accepts no more requests. Touched only under the entry's lock. */
         boolean finished;
+        /** Finished as a rollback (asked for, deferred or reaped), its outcome maybe not yet recorded; under the lock. */
+        boolean rollingBack;
         final long createdAt = System.currentTimeMillis();
         volatile long lastUsedAt = System.currentTimeMillis();
         /** The principal whose turn this transaction holds; {@code null} beside a parent, or not limited. */

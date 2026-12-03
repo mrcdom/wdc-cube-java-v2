@@ -299,6 +299,72 @@ public class RemoteTransactionCoordinatorTest {
         assertEquals(java.util.List.of("second"), ran);
     }
 
+    /**
+     * A rollback that arrives while another one is undoing the same transaction (a request's, or the sweep's) is
+     * answered as done: a rollback is what happens. A commit at that moment is still a conflict.
+     */
+    @Test
+    public void aRollbackWhileAnotherRollsTheTransactionBack_isDone() throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var slow = coordinator(10, RemoteTransactionCoordinatorImpl.DEFAULT_IDLE_TIMEOUT_MS,
+                () -> SlowRollbacks.of(dataSource, entered, release));
+        var txId = slow.begin(UUID.randomUUID()
+                .toString(), "o");
+        var first = new AtomicReference<Throwable>();
+        var thread = new Thread(() -> {
+            try {
+                slow.rollback(txId, "o");
+            } catch (Throwable t) {
+                first.set(t);
+            }
+        });
+        thread.start();
+        try {
+            assertTrue("the first rollback reaches the connection",
+                    entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+            slow.rollback(txId, "o");
+            assertThrows(TransactionConflictException.class, () -> slow.commit(txId, "o"));
+        } finally {
+            release.countDown();
+            thread.join(5_000);
+        }
+        assertNull(first.get());
+        assertEquals("rolledback", slow.status(txId, "o"));
+    }
+
+    /** Connections whose rollback waits to be released, once it tells that it was reached. */
+    private static final class SlowRollbacks {
+        static javax.sql.DataSource of(javax.sql.DataSource real, java.util.concurrent.CountDownLatch entered,
+                java.util.concurrent.CountDownLatch release) {
+            return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(
+                    RemoteTransactionCoordinatorTest.class.getClassLoader(), new Class<?>[] { javax.sql.DataSource.class },
+                    (proxy, method, args) -> {
+                        var result = method.invoke(real, args);
+                        if (!method.getName()
+                                .equals("getConnection")) {
+                            return result;
+                        }
+                        var connection = (java.sql.Connection) result;
+                        return java.lang.reflect.Proxy.newProxyInstance(
+                                RemoteTransactionCoordinatorTest.class.getClassLoader(),
+                                new Class<?>[] { java.sql.Connection.class }, (c, m, a) -> {
+                                    if (m.getName()
+                                            .equals("rollback") && a == null) {
+                                        entered.countDown();
+                                        release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                                    }
+                                    try {
+                                        return m.invoke(connection, a);
+                                    } catch (java.lang.reflect.InvocationTargetException e) {
+                                        throw e.getCause();
+                                    }
+                                });
+                    });
+        }
+    }
+
     /** Connections whose commit (and rollback) fail; they tell whether they were aborted, or got auto-commit back. */
     private static final class FailingConnections {
         static final java.util.concurrent.atomic.AtomicInteger aborted = new java.util.concurrent.atomic.AtomicInteger();
