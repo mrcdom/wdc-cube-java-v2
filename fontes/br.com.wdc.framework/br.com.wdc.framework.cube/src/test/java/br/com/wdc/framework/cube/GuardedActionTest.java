@@ -30,7 +30,7 @@ public class GuardedActionTest {
         }
     }
 
-    static class ButtonsPresenter extends AbstractCubePresenter<RecordingApp> {
+    static class ButtonsPresenter extends AbstractCubePresenter<RecordingApp, EmptyScope> {
 
         final List<String> calls = new ArrayList<>();
 
@@ -42,7 +42,7 @@ public class GuardedActionTest {
         final ActionOf2<String, Integer> set = actionOf2((name, qty) -> calls.add(name + "=" + qty));
 
         ButtonsPresenter(RecordingApp app) {
-            super(app);
+            super(app, new EmptyScope());
         }
     }
 
@@ -80,10 +80,9 @@ public class GuardedActionTest {
         public static final String CLASS_ID = "abc123";
     }
 
-    static class RemotePresenter extends AbstractCubePresenter<RecordingApp> {
+    static class RemotePresenter extends AbstractCubePresenter<RecordingApp, FormScope> {
 
         final List<String> calls = new ArrayList<>();
-        final FormScope scope = bind(new FormScope());
         String synced;
 
         final Action buy = action(1, () -> calls.add("buy"));
@@ -94,7 +93,7 @@ public class GuardedActionTest {
                 v -> calls.add("secret " + v));
 
         RemotePresenter(RecordingApp app) {
-            super(app);
+            super(app, new FormScope());
             scope.onSync(formData -> synced = String.valueOf(formData.get("name")));
         }
 
@@ -132,12 +131,12 @@ public class GuardedActionTest {
     public void aCodeBoundTwiceFailsWhenThePresenterIsBuilt() {
         // The fields exist only to bind the same code twice
         @SuppressWarnings("unused")
-        class Twice extends AbstractCubePresenter<RecordingApp> {
+        class Twice extends AbstractCubePresenter<RecordingApp, EmptyScope> {
             final Action a = action(1, () -> { });
             final Action b = action(1, () -> { });
 
             Twice() {
-                super(new RecordingApp());
+                super(new RecordingApp(), new EmptyScope());
             }
         }
         assertThrows(IllegalStateException.class, Twice::new);

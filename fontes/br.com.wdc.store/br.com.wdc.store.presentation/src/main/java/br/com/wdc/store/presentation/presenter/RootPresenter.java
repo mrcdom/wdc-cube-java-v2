@@ -17,7 +17,7 @@ import br.com.wdc.store.presentation.presenter.open.login.LoginKeys;
 import br.com.wdc.store.presentation.presenter.open.login.structs.Subject;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 
-public class RootPresenter extends AbstractCubePresenter<StoreApplication> {
+public class RootPresenter extends AbstractCubePresenter<StoreApplication, RootScope> {
 
     // :: Public Class Fields
 
@@ -25,7 +25,6 @@ public class RootPresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Public Instance Fields
 
-    public final RootScope scope = bind(new RootScope());
 
     // :: Internal Instance Fields
 
@@ -34,7 +33,7 @@ public class RootPresenter extends AbstractCubePresenter<StoreApplication> {
     // :: Constructor
 
     public RootPresenter(StoreApplication app) {
-        super(app);
+        super(app, new RootScope());
         this.contentSlot = this::setContent;
     }
 

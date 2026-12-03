@@ -11,13 +11,12 @@ import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 import br.com.wdc.store.presentation.presenter.restricted.receipt.calls.ReceiptQuery;
 import br.com.wdc.store.presentation.presenter.restricted.receipt.structs.ReceiptForm;
 
-public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication> {
+public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication, ReceiptScope> {
 
     // :: Private Class Fields
 
     // :: Public Instance Fields
 
-    public final ReceiptScope scope = bind(new ReceiptScope());
 
     // :: Internal Instance Fields
 
@@ -26,7 +25,7 @@ public class ReceiptPresenter extends AbstractCubePresenter<StoreApplication> {
     // :: Constructor
 
     public ReceiptPresenter(StoreApplication app) {
-        super(app);
+        super(app, new ReceiptScope());
         this.scope.onOpenProducts = action(1, () -> new HomeKeys(this.app).flip());
     }
 

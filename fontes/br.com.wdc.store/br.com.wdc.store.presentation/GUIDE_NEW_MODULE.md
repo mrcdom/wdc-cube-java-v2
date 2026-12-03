@@ -57,7 +57,7 @@ There is no serialization to write: on the remote host the `ScopeSerializer` wri
 
 ### 1.3 Create the Presenter
 
-The presenter contains the presentation logic. Extend `AbstractCubePresenter<StoreApplication>`:
+The presenter contains the presentation logic. Extend `AbstractCubePresenter<StoreApplication, WishlistScope>`, made with its scope:
 
 ```java
 package br.com.wdc.store.presentation.presenter.restricted.wishlist;
@@ -69,16 +69,14 @@ import br.com.wdc.framework.cube.ScopeSlot;
 import br.com.wdc.store.presentation.StoreApplication;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 
-public class WishlistPresenter extends AbstractCubePresenter<StoreApplication> {
-
-    // Public scope — read by the view (local or remote); bind wires the coded actions to the scope's skeleton
-    public final WishlistScope scope = bind(new WishlistScope());
+public class WishlistPresenter extends AbstractCubePresenter<StoreApplication, WishlistScope> {
 
     // Slot received from the parent presenter (HomePresenter → contentSlot)
     private ScopeSlot ownerSlot;
 
     public WishlistPresenter(StoreApplication app) {
-        super(app);
+        // Made with its scope — read by the view (local or remote); the coded actions go to its skeleton
+        super(app, new WishlistScope());
         // The event code is the contract with the remote clients (Step 3.2)
         this.scope.onRemoveItem = actionOf(1, FormParam.asLong("p.itemId"), this::removeItem);
         this.scope.onOpenProducts = action(2, () -> new HomeKeys(this.app).flip());
@@ -120,7 +118,7 @@ public class WishlistPresenter extends AbstractCubePresenter<StoreApplication> {
 **Key points:**
 - The presenter **does not create a view**: it hands the scope to its parent (`ownerSlot.setScope(this.scope)`), and each rendering technology chooses who draws it (its own view catalog); the presenter never releases a view either
 - `applyParameters()` is called by the navigation system
-- The scope is created with `bind(new WishlistScope())`: `set` with a different value on a `Prop` marks the view as "dirty" to be sent to the frontend, without `this.update()`. That is only needed when you change something *inside* an already-assigned value (an item of a list)
+- The presenter is made with its scope (`super(app, new WishlistScope())`), kept by the base in `scope`, typed and never null: `set` with a different value on a `Prop` marks the view as "dirty" to be sent to the frontend, without `this.update()`. That is only needed when you change something *inside* an already-assigned value (an item of a list)
 - Actions are scope fields (`Action`, `ActionOf<T>`, `ActionOf2<T, U>`) bound in the constructor with `action(...)`/`actionOf(...)`/`actionOf2(...)`. The guard sends any unhandled failure to `app.alertUnexpectedError()` and, at the end, republishes the address — the body has no generic `try/catch`, it only handles the expected failures
 - Validation errors use `errorCode` + `errorMessage` in the scope; the message comes from a generated factory (`this.scope.errorMessage.set(Messages.errorWishlistItemNotFound())`), never a text: each key goes in the catalog of **every** language ([`br.com.wdc.store.i18n`](../br.com.wdc.store.i18n/README.md)), and the views translate it
 
@@ -360,7 +358,7 @@ And in the frontend, add a button or link that emits the corresponding event.
 
 - [ ] **Presentation**
   - [ ] Create `WishlistScope extends Scope` (`Prop` fields, created with `prop(...)`)
-  - [ ] Create `WishlistPresenter extends AbstractCubePresenter<StoreApplication>`
+  - [ ] Create `WishlistPresenter extends AbstractCubePresenter<StoreApplication, WishlistScope>`
   - [ ] Create the calls in `calls/` (`XxxQuery extends ResourceQuery<R>`, or the write verb: `XxxCreate`/`XxxSave`/`XxxUpdate`/`XxxDelete`) if you need data
   - [ ] Create DTOs in `structs/` with `projection()` + `create()`
   - [ ] Create `WishlistKeys extends HomeKeys` (unique prefix, `PLACE = HomeKeys.PLACE.child(...)`)

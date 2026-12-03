@@ -14,7 +14,7 @@ import br.com.wdc.store.presentation.presenter.restricted.cart.CartKeys;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 import br.com.wdc.store.presentation.presenter.restricted.products.calls.ProductQuery;
 
-public class ProductPresenter extends AbstractCubePresenter<StoreApplication> {
+public class ProductPresenter extends AbstractCubePresenter<StoreApplication, ProductScope> {
 
     // :: Private Class Fields
 
@@ -22,7 +22,6 @@ public class ProductPresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Public Instance Fields
 
-    public final ProductScope scope = bind(new ProductScope());
 
     // :: Internal Instance Fields
 
@@ -31,7 +30,7 @@ public class ProductPresenter extends AbstractCubePresenter<StoreApplication> {
     // Constructor
 
     public ProductPresenter(StoreApplication app) {
-        super(app);
+        super(app, new ProductScope());
         this.scope.onOpenProducts = action(1, () -> new HomeKeys(this.app).flip());
         this.scope.onAddToCart = actionOf(2, FormParam.asInteger("p.quantity"), this::addToCart);
     }

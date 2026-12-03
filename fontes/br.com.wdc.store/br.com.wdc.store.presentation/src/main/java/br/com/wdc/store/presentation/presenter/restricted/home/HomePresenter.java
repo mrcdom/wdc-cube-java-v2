@@ -24,7 +24,7 @@ import br.com.wdc.store.presentation.presenter.restricted.products.calls.Product
 import br.com.wdc.store.presentation.presenter.restricted.products.calls.ProductQuery;
 import br.com.wdc.store.presentation.presenter.restricted.receipt.ReceiptKeys;
 
-public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
+public class HomePresenter extends AbstractCubePresenter<StoreApplication, HomeScope> {
 
     // :: Private Class Fields
 
@@ -38,7 +38,6 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Public Instance Fields
 
-    public final HomeScope scope = bind(new HomeScope());
 
     // :: Internal Instance Fields
 
@@ -54,7 +53,7 @@ public class HomePresenter extends AbstractCubePresenter<StoreApplication> {
     // :: Constructor
 
     public HomePresenter(StoreApplication app) {
-        super(app);
+        super(app, new HomeScope());
         this.contentSlot = this::setContent;
         this.onCartCommitListenerRemover = ThrowingRunnable.noop();
         this.onCartChangeListenerRemover = ThrowingRunnable.noop();

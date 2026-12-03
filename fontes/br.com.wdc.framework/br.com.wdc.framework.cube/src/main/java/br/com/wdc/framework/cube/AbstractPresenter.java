@@ -9,7 +9,7 @@ import br.com.wdc.framework.commons.function.ThrowingConsumer;
 import br.com.wdc.framework.commons.function.ThrowingRunnable;
 
 /**
- * What every presenter has: the application, the bound scope and the guarded actions. The presenter only makes scopes:
+ * What every presenter has: the application, its scope (given when it is made) and the guarded actions. The presenter only makes scopes:
  * drawing them, and letting go of what drew them once they leave, is up to the rendering technology.
  * <p>
  * An action is bound once, usually in the constructor, into a field of the scope
@@ -21,44 +21,37 @@ import br.com.wdc.framework.commons.function.ThrowingRunnable;
  * <p>
  * An action a remote client fires is bound with its <b>event code</b>, and with how to read its values from the form
  * data ({@link FormParam}): {@code actionOf(2, FormParam.asLong("p.productId"), this::removeProduct)}. The code is the
- * contract with the client; the bound scope's skeleton ({@link Scope#skeleton}) dispatches by it.
+ * contract with the client; the scope's skeleton ({@link Scope#skeleton}) dispatches by it.
+ * <p>
+ * The presenter is made with its scope, typed: {@code super(app, new CartScope())}. It is there from the first line of
+ * the subclass's constructor, bound to the application (while a navigation runs, its changes go to the navigation's
+ * journal), so the actions are bound in any order.
  */
-public abstract class AbstractPresenter<A extends CubeApplication> implements PresenterBase {
+public abstract class AbstractPresenter<A extends CubeApplication, S extends Scope> implements PresenterBase {
 
     public final A app;
 
     /** The actions a remote client fires, by event code. */
     private final Map<Integer, Consumer<Map<String, Object>>> events = new HashMap<>();
 
-    /** The scope bound to this presenter ({@link #bind}). */
-    private Scope scope;
+    /** The scope this presenter shows, given when it is made: the actions bound with an event code go to it. */
+    public final S scope;
 
-    protected AbstractPresenter(A app) {
+    protected AbstractPresenter(A app, S scope) {
         this.app = app;
-    }
-
-    /**
-     * Ties the scope to this presenter: the actions it binds with an event code are dispatched by the scope's
-     * skeleton. Used on the field:
-     * {@code public final CartScope scope = bind(new CartScope());}
-     */
-    protected final <S extends Scope> S bind(S scope) {
-        scope.shareEvents(this.events);
-        scope.attach(this.app);
         this.scope = scope;
-        return scope;
+        scope.shareEvents(this.events);
+        scope.attach(app);
     }
 
-    /** The bound scope ({@link #bind}). */
-    public final Scope scope() {
+    @Override
+    public final S scope() {
         return scope;
     }
 
     /** Asks for a redraw of the scope: for a change inside a value already set, which no prop sees. */
     public void update() {
-        if (scope != null) {
-            scope.update();
-        }
+        scope.update();
     }
 
     // :: Actions

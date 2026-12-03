@@ -18,7 +18,7 @@ import br.com.wdc.store.presentation.StoreApplication;
 import br.com.wdc.store.presentation.presenter.open.login.calls.CredentialsCheck;
 import br.com.wdc.store.presentation.presenter.restricted.home.HomeKeys;
 
-public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
+public class LoginPresenter extends AbstractCubePresenter<StoreApplication, LoginScope> {
 
     // :: Private Static
 
@@ -33,7 +33,6 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
 
     // :: Public Instance Fields
 
-    public final LoginScope scope = bind(new LoginScope());
 
     // :: Internal Instance Fields
 
@@ -42,7 +41,7 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
     // :: Constructor
 
     public LoginPresenter(StoreApplication app) {
-        super(app);
+        super(app, new LoginScope());
         this.scope.onEnter = actionOf2(1, FormParam.asString("p.userName"),
                 FormParam.of("p.password", v -> app.b64Decipher(CoerceUtils.asString(v))), this::enter);
         this.scope.onSync(formData -> {

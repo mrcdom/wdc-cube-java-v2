@@ -24,11 +24,10 @@ public class LiveScopesTest {
     static class RowScope extends Scope {
     }
 
-    static class PagePresenter extends AbstractPresenter<CubeApplication> {
-        final PageScope scope = bind(new PageScope());
+    static class PagePresenter extends AbstractPresenter<CubeApplication, PageScope> {
 
         PagePresenter() {
-            super(null);
+            super(null, new PageScope());
         }
     }
 

@@ -49,12 +49,12 @@ public class CubePlaceTest {
         }
     }
 
-    static class LoggingPresenter extends AbstractCubePresenter<TestApp> {
+    static class LoggingPresenter extends AbstractCubePresenter<TestApp, EmptyScope> {
 
         private final String name;
 
         LoggingPresenter(TestApp app, String name) {
-            super(app);
+            super(app, new EmptyScope());
             this.name = name;
         }
 

@@ -15,7 +15,7 @@ import org.junit.Test;
 /** The actions of one application run one at a time; an action that runs another one runs it at once. */
 public class OneActionAtATimeTest {
 
-    static class BuyPresenter extends AbstractCubePresenter<GuardedActionTest.RecordingApp> {
+    static class BuyPresenter extends AbstractCubePresenter<GuardedActionTest.RecordingApp, EmptyScope> {
 
         final List<String> calls = Collections.synchronizedList(new ArrayList<>());
         final CountDownLatch firstStarted = new CountDownLatch(1);
@@ -34,7 +34,7 @@ public class OneActionAtATimeTest {
         });
 
         BuyPresenter(GuardedActionTest.RecordingApp app) {
-            super(app);
+            super(app, new EmptyScope());
         }
     }
 

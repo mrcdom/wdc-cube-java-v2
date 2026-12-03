@@ -31,15 +31,14 @@ public class SegmentTest {
         final Prop<PanelScope> panel = prop();
     }
 
-    static class PagePresenter extends AbstractCubePresenter<GuardedActionTest.RecordingApp> {
+    static class PagePresenter extends AbstractCubePresenter<GuardedActionTest.RecordingApp, PageScope> {
 
-        final PageScope scope = bind(new PageScope());
         final PageScope.PanelScope panel = new PageScope.PanelScope();
         final Drawing pageDrawing = new Drawing();
         final Drawing panelDrawing = new Drawing();
 
         PagePresenter() {
-            super(new GuardedActionTest.RecordingApp());
+            super(new GuardedActionTest.RecordingApp(), new PageScope());
             panel.onPageChange = actionOf(panel, 2, FormParam.asInteger("p.page"), panel.page::set);
             scope.panel.set(panel);
             // The rendering technology draws the presenter's scope; the panel only when the page's drawing asks
