@@ -35,11 +35,14 @@ public final class Prop<T> {
     }
 
     /**
-     * Gives the prop back a value it had, when a navigation that changed it failed. The scope is always told: what draws
-     * it must be drawn again with the value restored.
+     * Gives the prop back a value it had, when a navigation that changed it failed. Like {@link #set}, the scope is told
+     * only when the value restored differs from the current one: otherwise what draws it is already right.
      */
     @SuppressWarnings("unchecked")
     void restore(Object previous) {
+        if (Objects.equals(value, previous)) {
+            return;
+        }
         value = (T) previous;
         owner.adopt(previous);
         owner.changed();

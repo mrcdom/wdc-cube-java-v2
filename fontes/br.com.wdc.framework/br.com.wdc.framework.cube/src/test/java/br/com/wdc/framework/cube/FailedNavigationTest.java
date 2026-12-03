@@ -18,8 +18,8 @@ import br.com.wdc.framework.commons.storage.ClientStorage;
 
 /**
  * A failed navigation gives the caller its failure with the composition from before it, as it was: no place is walked
- * again, so no rule that depends on data (a guard) leads elsewhere; the props it changed get their values back and are
- * drawn again, and the presenters it created are released.
+ * again, so no rule that depends on data (a guard) leads elsewhere; the props it changed get their values back (drawn
+ * again when that differs from what they hold), and the presenters it created are released.
  */
 public class FailedNavigationTest {
 
@@ -237,7 +237,7 @@ public class FailedNavigationTest {
     }
 
     @Test
-    public void aRestoredValueEqualToTheCurrentOne_isDrawnAgainAnyway() {
+    public void aRestoredValueEqualToTheCurrentOne_asksForNoRedraw() {
         var app = appAt(Places.HOME);
         var home = presenterAt(app, Places.HOME);
         var redraws = new int[1];
@@ -251,7 +251,7 @@ public class FailedNavigationTest {
                 .undo();
 
         assertEquals("own panels", home.scope.shown.get());
-        assertEquals(before + 1, redraws[0]);
+        assertEquals(before, redraws[0]);
     }
 
     @Test

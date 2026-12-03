@@ -12,7 +12,8 @@ import java.util.Map;
  * <p>
  * The composition lives in props: a child hands its scope to its parent's slot, which puts it in one of the parent's
  * props, and what the views show is in props too. While a navigation runs, each prop changed on its thread keeps here
- * the value it had first. Undoing gives each one that value back and asks for its redraw.
+ * the value it had first. Undoing gives each one that value back, and asks for its redraw when that differs from the
+ * current one.
  * </p>
  */
 final class PropJournal {
