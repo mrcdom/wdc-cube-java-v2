@@ -52,20 +52,29 @@ final class ContractRun {
 
     /**
      * The failures the contract names (the domain's exceptions, which the client maps back from the HTTP status) are
-     * compared by kind; any other is just an error, since the local side throws the driver's exception and the remote
-     * side an HTTP failure.
+     * compared by kind; any other is unnamed, and {@link #assertAgree} refuses it on either side.
      */
     private static String kindOf(RuntimeException caught) {
         if (caught instanceof InvalidRequestException) {
             // a 400 through REST, whichever subclass the local side threw: the status is what crosses the wire
             return "InvalidRequestException";
         }
+        // the plain BusinessException is what the client makes of a status it has no name for (a 500)
         return caught instanceof BusinessException && caught.getClass() != BusinessException.class
                 ? caught.getClass().getSimpleName()
-                : "error";
+                : UNNAMED;
     }
 
+    private static final String UNNAMED = "error";
+
+    /**
+     * Fails when a step of either side failed with no error of the contract, then when the two sides differ. A failure
+     * the contract does not name is a failure of the repository, not of the request: a raw driver exception locally, a
+     * 500 through REST. Both sides failing that way would still "agree".
+     */
     static void assertAgree(ContractRun local, ContractRun rest) {
+        assertNamedFailures("local", local);
+        assertNamedFailures("REST", rest);
         int n = Math.max(local.lines.size(), rest.lines.size());
         for (int i = 0; i < n; i++) {
             var l = i < local.lines.size() ? local.lines.get(i) : "<nothing>";
@@ -75,6 +84,16 @@ final class ContractRun {
                         + "\nlocal failures: " + local.failures + "\nrest failures: " + rest.failures
                         + "\nsteps so far:\n  " + String.join("\n  ", local.lines.subList(0, Math.min(i + 1,
                                 local.lines.size()))));
+            }
+        }
+    }
+
+    private static void assertNamedFailures(String side, ContractRun run) {
+        for (int i = 0; i < run.lines.size(); i++) {
+            if (run.lines.get(i).endsWith("-> fails: " + UNNAMED)) {
+                throw new AssertionError(side + ", step " + i + " failed with no error of the contract:\n  "
+                        + run.lines.get(i) + "\nfailures: " + run.failures + "\nsteps so far:\n  "
+                        + String.join("\n  ", run.lines.subList(0, i + 1)));
             }
         }
     }
