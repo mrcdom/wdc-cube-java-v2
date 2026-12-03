@@ -7,9 +7,16 @@ import br.com.wdc.framework.commons.serialization.JsonStreamReader;
 import br.com.wdc.framework.domain.exception.InvalidRequestException;
 import br.com.wdc.framework.domain.security.SecurityContext;
 import br.com.wdc.framework.persistence.transaction.RemoteTransactionCoordinator;
+import br.com.wdc.store.persistence.rest.doc.Doc;
 import br.com.wdc.store.persistence.rest.security.SecurityEnforcer;
 import io.javalin.config.JavalinConfig;
 import io.javalin.http.Context;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.HeaderParameter;
+import io.swagger.v3.oas.models.responses.ApiResponses;
 
 /**
  * Endpoints of the <b>client-driven remote transaction</b>: {@code begin}/{@code commit}/{@code rollback}.
@@ -47,6 +54,62 @@ public final class TxApiController {
         config.routes.post(prefix + "/api/tx/commit", TxApiController::commit);
         config.routes.post(prefix + "/api/tx/rollback", TxApiController::rollback);
         config.routes.get(prefix + "/api/tx/status", TxApiController::status);
+    }
+
+    /** The operations of {@code /api/tx/*} in the API's document. */
+    public static void openApi(OpenAPI api, String prefix) {
+        api.path(prefix + "/api/tx/begin", new PathItem().post(new Operation()
+                .addTagsItem("transaction")
+                .summary("Begin a remote transaction under the id the client chose")
+                .description("The same begin again is the transaction already open. An id another client holds, or one"
+                        + " already finished, is refused (409). A user has one transaction at a time: another begin"
+                        + " waits its turn, and gives up with 429.")
+                .security(Doc.BEARER)
+                .requestBody(Doc.body("#/components/schemas/TxBeginRequest"))
+                .responses(new ApiResponses()
+                        .addApiResponse("200", Doc.ok("#/components/schemas/TxBeginResponse"))
+                        .addApiResponse("400", Doc.badRequest())
+                        .addApiResponse("401", Doc.unauthorized())
+                        .addApiResponse("403", Doc.forbidden())
+                        .addApiResponse("409", Doc.conflict())
+                        .addApiResponse("429", Doc.tooManyRequests()))));
+        api.path(prefix + "/api/tx/commit", new PathItem().post(finishing("Commit the remote transaction")));
+        api.path(prefix + "/api/tx/rollback", new PathItem().post(finishing(
+                "Roll back the remote transaction (one never begun is recorded as rolled back)")));
+        api.path(prefix + "/api/tx/status", new PathItem().get(new Operation()
+                .addTagsItem("transaction")
+                .summary("The state of a remote transaction: open, committed, rolledback or unknown")
+                .description("Tells a client whose commit got no answer whether it was carried out.")
+                .security(Doc.BEARER)
+                .addParametersItem(txIdHeader())
+                .responses(new ApiResponses()
+                        .addApiResponse("200", Doc.ok("#/components/schemas/TxStatus"))
+                        .addApiResponse("400", Doc.badRequest())
+                        .addApiResponse("401", Doc.unauthorized())
+                        .addApiResponse("403", Doc.forbidden()))));
+    }
+
+    private static Operation finishing(String summary) {
+        return new Operation()
+                .addTagsItem("transaction")
+                .summary(summary)
+                .security(Doc.BEARER)
+                .addParametersItem(txIdHeader())
+                .responses(new ApiResponses()
+                        .addApiResponse("200", Doc.ok("#/components/schemas/TxStatus"))
+                        .addApiResponse("400", Doc.badRequest())
+                        .addApiResponse("401", Doc.unauthorized())
+                        .addApiResponse("403", Doc.forbidden())
+                        .addApiResponse("409", Doc.conflict())
+                        .addApiResponse("410", Doc.gone()));
+    }
+
+    private static HeaderParameter txIdHeader() {
+        return (HeaderParameter) new HeaderParameter()
+                .name(TX_HEADER)
+                .required(true)
+                .description("The id the transaction was begun under")
+                .schema(new StringSchema());
     }
 
     /**

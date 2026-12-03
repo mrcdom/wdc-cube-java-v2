@@ -16,11 +16,13 @@ import br.com.wdc.store.persistence.rest.AuthApiController;
 import br.com.wdc.store.persistence.rest.ProductApiController;
 import br.com.wdc.store.persistence.rest.PurchaseApiController;
 import br.com.wdc.store.persistence.rest.PurchaseItemApiController;
+import br.com.wdc.store.persistence.rest.TxApiController;
 import br.com.wdc.framework.domain.repository.RowCap;
 import br.com.wdc.store.persistence.rest.UserApiController;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.ArraySchema;
@@ -30,6 +32,7 @@ import io.swagger.v3.oas.models.media.NumberSchema;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.HeaderParameter;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.tags.Tag;
 
@@ -64,13 +67,56 @@ public final class RepositoryApiDocs {
         UserApiController.openApi(api, prefix);
         PurchaseApiController.openApi(api, prefix);
         PurchaseItemApiController.openApi(api, prefix);
+        TxApiController.openApi(api, prefix);
 
+        completeResponses(api, prefix);
         return api;
     }
 
     /** Returns the document serialized as pretty-printed JSON. */
     public static String toJson(String prefix) {
         return Json.pretty(build(prefix));
+    }
+
+    /**
+     * What every operation may answer besides its own responses, added where the operation does not state it:
+     * <ul>
+     * <li>any request the server cannot read is a 400;</li>
+     * <li>an operation of {@code /api/repo/*} also answers 401 (no valid token), 403 (the data policy refuses a field or
+     * a row), 409 and 410 (with the remote transaction of {@code X-Tx-Id}), and takes {@code X-Tx-Id};</li>
+     * <li>a write of {@code /api/repo/*} takes {@code X-Request-Id}, and is carried out once per id, method and
+     * address.</li>
+     * </ul>
+     */
+    private static void completeResponses(OpenAPI api, String prefix) {
+        for (var path : api.getPaths().entrySet()) {
+            var repo = path.getKey().startsWith(prefix + "/api/repo/");
+            for (var entry : path.getValue().readOperationsMap().entrySet()) {
+                var operation = entry.getValue();
+                var responses = operation.getResponses();
+                responses.putIfAbsent("400", Doc.badRequest());
+                if (!repo) {
+                    continue;
+                }
+                responses.putIfAbsent("401", Doc.unauthorized());
+                responses.putIfAbsent("403", Doc.forbidden());
+                responses.putIfAbsent("409", Doc.conflict());
+                responses.putIfAbsent("410", Doc.gone());
+                operation.addParametersItem(new HeaderParameter()
+                        .name("X-Tx-Id")
+                        .description("Runs the call in that remote transaction (POST /api/tx/begin)")
+                        .schema(new StringSchema()));
+                var write = entry.getKey() == PathItem.HttpMethod.PUT || path.getKey().endsWith("/insert")
+                        || path.getKey().endsWith("/update") || path.getKey().endsWith("/delete");
+                if (write) {
+                    operation.addParametersItem(new HeaderParameter()
+                            .name("X-Request-Id")
+                            .description("A new id per call: the same call again (same id, method and address) gets"
+                                    + " the first answer instead of writing twice")
+                            .schema(new StringSchema().maxLength(64)));
+                }
+            }
+        }
     }
 
     // =========================================================================
@@ -111,7 +157,8 @@ public final class RepositoryApiDocs {
                 new Tag().name("product").description("Products"),
                 new Tag().name("user").description("Users"),
                 new Tag().name("purchase").description("Purchases"),
-                new Tag().name("purchase-item").description("Purchase line items"));
+                new Tag().name("purchase-item").description("Purchase line items"),
+                new Tag().name("transaction").description("Client-driven remote transactions: several calls as one"));
     }
 
     // =========================================================================
@@ -131,6 +178,20 @@ public final class RepositoryApiDocs {
                 .addSchemas("InsertResult", insertResult())
                 .addSchemas("MutationResult", mutationResult())
                 .addSchemas("CountResult", countResult())
+                // Remote transactions
+                .addSchemas("TxBeginRequest", new ObjectSchema()
+                        .description("The id the client names the transaction with, and the open one it goes beside")
+                        .addProperty("txId", new StringSchema().description("A UUID-like token of the client's"))
+                        .addProperty("parentTxId", new StringSchema()
+                                .description("The transaction open meanwhile, for one beside it (requiresNew)"))
+                        .addRequiredItem("txId"))
+                .addSchemas("TxBeginResponse", new ObjectSchema()
+                        .addProperty("txId", new StringSchema())
+                        .addRequiredItem("txId"))
+                .addSchemas("TxStatus", new ObjectSchema()
+                        .addProperty("status", new StringSchema()
+                                ._enum(List.of("open", "committed", "rolledback", "unknown")))
+                        .addRequiredItem("status"))
                 // Criteria shapes (every entity-specific criteria field uses these)
                 .addSchemas("CriterionPredicate", criterionPredicate())
                 .addSchemas("Criterion", criterion())

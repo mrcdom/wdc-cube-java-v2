@@ -97,6 +97,23 @@ public final class Doc {
                 .content(jsonContent(new Schema<>().$ref("#/components/schemas/ErrorResponse")));
     }
 
+    /**
+     * 409 Conflict: the remote transaction is in use, finished or held by another client, a write came without
+     * X-Tx-Id while the requester's transaction is open, or the same X-Request-Id is still being carried out.
+     */
+    public static ApiResponse conflict() {
+        return new ApiResponse()
+                .description("Conflict — with the requester's remote transaction, or with a copy of this call still running")
+                .content(jsonContent(new Schema<>().$ref("#/components/schemas/ErrorResponse")));
+    }
+
+    /** 410 Gone: the remote transaction named in X-Tx-Id is not known here (ended, swept, or on another instance). */
+    public static ApiResponse gone() {
+        return new ApiResponse()
+                .description("Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)")
+                .content(jsonContent(new Schema<>().$ref("#/components/schemas/ErrorResponse")));
+    }
+
     /** 404 Not Found. */
     public static ApiResponse notFound() {
         return new ApiResponse()

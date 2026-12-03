@@ -23,6 +23,9 @@
   }, {
     "name" : "purchase-item",
     "description" : "Purchase line items"
+  }, {
+    "name" : "transaction",
+    "description" : "Client-driven remote transactions: several calls as one"
   } ],
   "paths" : {
     "/api/auth/challenge" : {
@@ -52,6 +55,16 @@
           },
           "429" : {
             "description" : "Too Many Requests — wait the seconds in the Retry-After header (and in retryAfter) before trying again",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad request",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -107,6 +120,16 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -155,6 +178,16 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -193,6 +226,16 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -201,6 +244,22 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Insert a product",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -212,7 +271,7 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
+          "200" : {
             "description" : "OK",
             "content" : {
               "application/json" : {
@@ -241,6 +300,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -252,6 +341,22 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Update a product",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -292,6 +397,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -303,6 +438,22 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Delete products matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -343,6 +494,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -354,6 +535,14 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Count products matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -384,6 +573,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -395,6 +624,14 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Fetch products matching criteria (offset/limit)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -425,6 +662,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -436,6 +713,14 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Fetch products matching criteria (page/pageSize)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -466,6 +751,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -484,6 +809,13 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -516,6 +848,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -527,6 +899,14 @@
       "post" : {
         "tags" : [ "product" ],
         "summary" : "Fetch a product by ID (POST, supports projection)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -567,6 +947,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -585,6 +1005,13 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -611,6 +1038,56 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized — invalid or expired token",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -624,6 +1101,21 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -667,6 +1159,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -678,6 +1200,22 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Insert a user",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -689,7 +1227,7 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
+          "200" : {
             "description" : "OK",
             "content" : {
               "application/json" : {
@@ -718,6 +1256,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -729,6 +1297,22 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Update a user",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -769,6 +1353,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -780,6 +1394,22 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Delete users matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -820,6 +1450,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -831,6 +1491,14 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Count users matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -861,6 +1529,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -872,6 +1580,14 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Fetch users matching criteria (offset/limit)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -902,6 +1618,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -913,6 +1669,14 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Fetch users matching criteria (page/pageSize)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -943,6 +1707,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -961,6 +1765,13 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -993,6 +1804,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1004,6 +1855,14 @@
       "post" : {
         "tags" : [ "user" ],
         "summary" : "Fetch a user by ID (POST, supports projection)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1044,6 +1903,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1055,6 +1954,22 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Insert a purchase",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1066,7 +1981,7 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
+          "200" : {
             "description" : "OK",
             "content" : {
               "application/json" : {
@@ -1095,6 +2010,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1106,6 +2051,22 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Update a purchase",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1146,6 +2107,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1157,6 +2148,22 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Delete purchases matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1197,6 +2204,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1208,6 +2245,14 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Count purchases matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1238,6 +2283,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1249,6 +2334,14 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch purchases matching criteria (offset/limit)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1279,6 +2372,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1290,6 +2423,14 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch purchases matching criteria (page/pageSize)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1320,6 +2461,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1338,6 +2519,13 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1370,6 +2558,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1381,6 +2609,14 @@
       "post" : {
         "tags" : [ "purchase" ],
         "summary" : "Fetch a purchase by ID (POST, supports projection)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1421,6 +2657,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1432,6 +2708,22 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Insert a purchase item",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1443,7 +2735,7 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
+          "200" : {
             "description" : "OK",
             "content" : {
               "application/json" : {
@@ -1472,6 +2764,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1483,6 +2805,22 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Update a purchase item",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1523,6 +2861,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1534,6 +2902,22 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Delete purchase items matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-Request-Id",
+          "in" : "header",
+          "description" : "A new id per call: the same call again (same id, method and address) gets the first answer instead of writing twice",
+          "schema" : {
+            "maxLength" : 64,
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1574,6 +2958,36 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1585,6 +2999,14 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Count purchase items matching criteria",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1615,6 +3037,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1626,6 +3088,14 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch purchase items matching criteria (offset/limit)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1656,6 +3126,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1667,6 +3177,14 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch purchase items matching criteria (page/pageSize)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1697,6 +3215,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1715,6 +3273,13 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1747,6 +3312,46 @@
                 }
               }
             }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security" : [ {
@@ -1758,6 +3363,14 @@
       "post" : {
         "tags" : [ "purchase-item" ],
         "summary" : "Fetch a purchase item by ID (POST, supports projection)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "Runs the call in that remote transaction (POST /api/tx/begin)",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -1791,6 +3404,349 @@
           },
           "404" : {
             "description" : "Not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/tx/begin" : {
+      "post" : {
+        "tags" : [ "transaction" ],
+        "summary" : "Begin a remote transaction under the id the client chose",
+        "description" : "The same begin again is the transaction already open. An id another client holds, or one already finished, is refused (409). A user has one transaction at a time: another begin waits its turn, and gives up with 429.",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TxBeginRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TxBeginResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized — invalid or expired token",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "Too Many Requests — wait the seconds in the Retry-After header (and in retryAfter) before trying again",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/tx/commit" : {
+      "post" : {
+        "tags" : [ "transaction" ],
+        "summary" : "Commit the remote transaction",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "The id the transaction was begun under",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TxStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized — invalid or expired token",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/tx/rollback" : {
+      "post" : {
+        "tags" : [ "transaction" ],
+        "summary" : "Roll back the remote transaction (one never begun is recorded as rolled back)",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "The id the transaction was begun under",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TxStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized — invalid or expired token",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict — with the requester's remote transaction, or with a copy of this call still running",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Gone — the remote transaction in X-Tx-Id is not known (ended, swept, or held by another instance)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/tx/status" : {
+      "get" : {
+        "tags" : [ "transaction" ],
+        "summary" : "The state of a remote transaction: open, committed, rolledback or unknown",
+        "description" : "Tells a client whose commit got no answer whether it was carried out.",
+        "parameters" : [ {
+          "name" : "X-Tx-Id",
+          "in" : "header",
+          "description" : "The id the transaction was begun under",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TxStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized — invalid or expired token",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden — the requester's roles do not allow the request; the message names the fields at fault",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -1860,6 +3816,40 @@
           }
         },
         "description" : "Result of a delete or count operation"
+      },
+      "TxBeginRequest" : {
+        "required" : [ "txId" ],
+        "type" : "object",
+        "properties" : {
+          "txId" : {
+            "type" : "string",
+            "description" : "A UUID-like token of the client's"
+          },
+          "parentTxId" : {
+            "type" : "string",
+            "description" : "The transaction open meanwhile, for one beside it (requiresNew)"
+          }
+        },
+        "description" : "The id the client names the transaction with, and the open one it goes beside"
+      },
+      "TxBeginResponse" : {
+        "required" : [ "txId" ],
+        "type" : "object",
+        "properties" : {
+          "txId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "TxStatus" : {
+        "required" : [ "status" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "open", "committed", "rolledback", "unknown" ]
+          }
+        }
       },
       "CriterionPredicate" : {
         "required" : [ "o" ],
