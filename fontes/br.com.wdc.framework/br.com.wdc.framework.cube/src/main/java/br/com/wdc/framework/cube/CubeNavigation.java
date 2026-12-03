@@ -31,6 +31,9 @@ public class CubeNavigation<T extends CubeApplication> {
      */
     PropJournal journal;
 
+    /** The composition was accepted: a failure from here on (a release, the history) is not undone. */
+    private boolean committed;
+
     @SuppressWarnings("unchecked")
     public CubeNavigation(CubeApplication app) {
         this.reflowCount = 1;
@@ -48,7 +51,9 @@ public class CubeNavigation<T extends CubeApplication> {
      * When it fails, with any {@link Throwable}, and was not interrupted, the composition from before it comes back as it
      * was, without walking the places again: the presenters it created are released (leaves first), every prop it
      * changed gets its value back and is drawn again, and the slot is given back; then the failure is thrown to the
-     * caller. No {@code applyParameters} runs on the way back, so no rule that depends on data can lead elsewhere.
+     * caller. No {@code applyParameters} runs on the way back, so no rule that depends on data can lead elsewhere. A
+     * failure once the composition was accepted (releasing what it left out, the history) reaches the caller with the
+     * new composition kept: it is not undone.
      * </p>
      */
     public boolean execute(CubePlace target, CubeIntent targetIntent) {
@@ -102,7 +107,7 @@ public class CubeNavigation<T extends CubeApplication> {
             }
             return result;
         } catch (Throwable caught) {
-            if (notInterruped) {
+            if (notInterruped && !committed) {
                 rollback(caught);
             }
             throw Rethrow.asRuntimeException(caught);
@@ -129,13 +134,15 @@ public class CubeNavigation<T extends CubeApplication> {
             } catch (RuntimeException undoFailed) {
                 caught.addSuppressed(undoFailed);
             } finally {
-                this.app.updateHistory();
+                // the slot first: a history that fails must not leave the application thinking a navigation runs
                 this.app.navigation = null;
+                this.app.updateHistory();
             }
         }
     }
 
     private void commit(List<PresenterHolder> nextPresenters) {
+        this.committed = true;
         try {
             // Build the final presenter map from accepted presenters
             var finalMap = new HashMap<Integer, CubePresenter>();

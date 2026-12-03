@@ -103,10 +103,11 @@ public class CartPresenter extends AbstractCubePresenter<StoreApplication> {
     private void removeProduct(long productId) {
         var modified = this.cart.removeProduct(productId);
         if (modified) {
+            // the rows first: if the home fails to open, the cart comes back as it now is (the journal undoes props, not
+            // the cart)
+            this.syncRows();
             if (this.cart.getSize() == 0) {
                 new HomeKeys(this.app).flip();
-            } else {
-                this.syncRows();
             }
         }
     }
