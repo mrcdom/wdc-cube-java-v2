@@ -6,6 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.UUID;
@@ -55,13 +56,20 @@ public final class AccessContextCache {
 		events.listen(this::changedElsewhere, this::missedNotices);
 	}
 
+	/** When a session made now expires: to the second, as its access token's {@code exp} says it. */
+	private static Instant expiryFromNow() {
+		return Instant.now()
+				.plus(ACCESS_TOKEN_TTL)
+				.truncatedTo(ChronoUnit.SECONDS);
+	}
+
 	/**
 	 * Creates a new session for the authenticated user. Earlier sessions of the same user are <em>not</em> removed —
 	 * each device has its own independent session.
 	 */
 	public AccessContext createSession(Long userId, String userName, Set<String> roles) {
 		var ctx = new AccessContext(UUID.randomUUID().toString(), userId, userName, roles, generateRsaKeyPair(),
-				Instant.now().plus(ACCESS_TOKEN_TTL), UUID.randomUUID().toString());
+				expiryFromNow(), UUID.randomUUID().toString());
 		store.insert(ctx);
 		hold(ctx);
 
@@ -94,7 +102,7 @@ public final class AccessContextCache {
 			return null;
 		}
 		var renewed = new AccessContext(existing.sessionId(), existing.userId(), user.userName(),
-				Role.names(Role.parse(user.roles())), generateRsaKeyPair(), Instant.now().plus(ACCESS_TOKEN_TTL),
+				Role.names(Role.parse(user.roles())), generateRsaKeyPair(), expiryFromNow(),
 				UUID.randomUUID().toString());
 		if (!store.renew(renewed, refreshToken)) {
 			// renewed meanwhile, here or on another instance: this refresh token is spent

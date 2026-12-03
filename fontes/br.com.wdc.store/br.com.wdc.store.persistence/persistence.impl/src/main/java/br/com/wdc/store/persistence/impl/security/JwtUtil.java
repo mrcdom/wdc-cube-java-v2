@@ -45,8 +45,18 @@ public final class JwtUtil {
 	 */
 	public static String create(String sessionId, Long userId, String userName, String userStamp, Duration ttl,
 			String secret) {
+		return create(sessionId, userId, userName, userStamp, Instant.now()
+				.plus(ttl), secret);
+	}
+
+	/**
+	 * A token that expires at {@code expiresAt}, to the second: a session's access token expires with the session
+	 * ({@code AccessContext.expiresAt}), never a moment after it.
+	 */
+	public static String create(String sessionId, Long userId, String userName, String userStamp, Instant expiresAt,
+			String secret) {
 		var now = Instant.now();
-		var exp = now.plus(ttl);
+		var exp = expiresAt;
 
 		var payload = new JsonObject();
 		if (sessionId != null) {
@@ -71,6 +81,14 @@ public final class JwtUtil {
 	 * Validates the JWT and returns the claims. Returns null if invalid or expired.
 	 */
 	public static Claims validate(String token, String secret) {
+		return validate(token, secret, Instant.now());
+	}
+
+	/**
+	 * As {@link #validate(String, String)}, at {@code now}. The token is expired from its {@code exp} on, as a session
+	 * is from its expiry on ({@code AccessContext.isExpiredAt}): the two never disagree within that second.
+	 */
+	public static Claims validate(String token, String secret, Instant now) {
 		if (token == null || token.isBlank()) {
 			return null;
 		}
@@ -95,7 +113,7 @@ public final class JwtUtil {
 			var payload = JsonParser.parseString(payloadJson).getAsJsonObject();
 
 			var exp = payload.get("exp").getAsLong();
-			if (Instant.now().getEpochSecond() > exp) {
+			if (now.getEpochSecond() >= exp) {
 				return null;
 			}
 

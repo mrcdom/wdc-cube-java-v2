@@ -54,6 +54,21 @@ public abstract class AbstractProductRepositoryTest {
 		}
 	}
 
+	/** After an insert the product holds what is recorded: the price as the column keeps it, the description sanitized. */
+	@Test
+	public void afterAnInsert_theProductHoldsWhatIsRecorded() {
+		var product = new Product()
+				.withName("Rounded")
+				.withPrice(2.675)
+				.withDescription("<p>Text<script>alert(1)</script></p>");
+		assertTrue(repo().insert(product));
+
+		var stored = repo().fetchById(product.id(), null);
+		assertEquals(Double.valueOf(2.68), stored.price());
+		assertEquals(stored.price(), product.price());
+		assertEquals(stored.description(), product.description());
+	}
+
 	/** No row changed is no success — in-process, and as the API's answer reads back ("success": false). */
 	@Test
 	public void update_ofAProductThatDoesNotExist_isNoSuccess() {

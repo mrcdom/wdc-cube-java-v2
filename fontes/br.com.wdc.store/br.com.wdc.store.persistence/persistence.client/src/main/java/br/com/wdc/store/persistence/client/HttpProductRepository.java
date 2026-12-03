@@ -13,6 +13,13 @@ public class HttpProductRepository extends HttpRepository<Product, ProductCriter
         super(transport, codec, "/api/repo/product");
     }
 
+    /** The price as the column keeps it, and the description as sanitized. */
+    @Override
+    protected void adoptRecorded(Product product, Product recorded) {
+        product.withPrice(recorded.price())
+                .withDescription(recorded.description());
+    }
+
     @Override
     public byte[] fetchImage(Long productId) {
         return transport().getBytes(imagePath(productId));

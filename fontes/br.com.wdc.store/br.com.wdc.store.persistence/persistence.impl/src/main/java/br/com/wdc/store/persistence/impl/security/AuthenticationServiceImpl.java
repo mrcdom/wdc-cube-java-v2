@@ -141,7 +141,7 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 			return null;
 		}
 		SecurityMeters.SIGNED_IN.increment();
-		var accessToken = JwtUtil.create(session.sessionId(), user.id(), user.userName(), cache.accessTokenTtl(),
+		var accessToken = JwtUtil.create(session.sessionId(), user.id(), user.userName(), null, session.expiresAt(),
 				cache.jwtSecret());
 		var serverSignature = Base64.getEncoder().encodeToString(scram.serverSignature(verifier.serverKey(), authMessage));
 
@@ -163,8 +163,8 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 		}
 		SecurityMeters.RENEWED.increment();
 
-		var accessToken = JwtUtil.create(session.sessionId(), session.userId(), session.userName(),
-				cache.accessTokenTtl(), cache.jwtSecret());
+		var accessToken = JwtUtil.create(session.sessionId(), session.userId(), session.userName(), null,
+				session.expiresAt(), cache.jwtSecret());
 
 		// a refresh proves nothing about the password: no server signature
 		return new AuthResult(session.userId(), accessToken, session.refreshToken(), session.expiresAt(),
@@ -301,7 +301,7 @@ public final class AuthenticationServiceImpl implements AuthenticationService {
 			cache.endSession(session.sessionId()); // changed meanwhile: the session carries what it was
 			return null;
 		}
-		var accessToken = JwtUtil.create(session.sessionId(), user.id(), user.userName(), cache.accessTokenTtl(),
+		var accessToken = JwtUtil.create(session.sessionId(), user.id(), user.userName(), null, session.expiresAt(),
 				cache.jwtSecret());
 
 		LOG.info("Auto-login via persistent token for user: {} ({})", user.userName(), user.id());

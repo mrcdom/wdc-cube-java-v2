@@ -323,10 +323,16 @@ public class DataPolicyTest {
 		var criteria = new UserCriteria()
 				.withUserName("jdoe");
 
-		UserDataPolicy.POLICY.accessFor(null).prepareRead(criteria);
+		UserDataPolicy.POLICY.unrestrictedAccess().prepareRead(criteria);
 
 		assertNull(criteria.projection());
 		assertTrue(criteria.anyOf().isEmpty());
+	}
+
+	/** A requester that did not come is refused: being without security is asked for by name, never by a null. */
+	@Test
+	public void aMissingRequester_isRefused() {
+		assertThrows(AccessDeniedException.class, () -> UserDataPolicy.POLICY.accessFor(null));
 	}
 
 	// :: Helpers

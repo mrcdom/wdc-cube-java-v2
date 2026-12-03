@@ -274,7 +274,9 @@ export class FlushRequestContext {
     }
 
     const app = this.app
-    await app.dataSecurity.completeHandshake(answer.serverKey, app.id)
+    if (!(await app.dataSecurity.completeHandshake(answer.serverKey, app.id))) {
+      return // a newer connection began its handshake meanwhile: this answer is for no connection
+    }
     sessionStorage.removeItem(RELOADED_FOR_4001) // the session was taken: a later 4001 may reload again
 
     let storage: Record<string, unknown> | null = null

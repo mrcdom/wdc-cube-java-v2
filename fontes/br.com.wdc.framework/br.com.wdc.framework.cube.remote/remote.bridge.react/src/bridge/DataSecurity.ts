@@ -39,16 +39,25 @@ export class DataSecurity {
     return { protocol: PROTOCOL, clientKey: agreement.publicKey }
   }
 
-  /** Derives the connection key from the host's answer. */
-  async completeHandshake(serverKey: string, appId: string) {
+  /**
+   * Derives the connection key from the host's answer. When a newer connection began its handshake while the key was
+   * being derived, the key is for no connection: it is dropped, and the newer handshake's key is the one installed.
+   *
+   * @returns whether the key was installed
+   */
+  async completeHandshake(serverKey: string, appId: string): Promise<boolean> {
     const agreement = this.agreement
     if (!agreement) {
       throw new Error("No handshake in progress")
     }
-    this.agreement = null
     const key = await agreement.deriveKey(serverKey, appId)
+    if (this.agreement !== agreement) {
+      return false
+    }
+    this.agreement = null
     this.key = key
     this.resolveKey(key)
+    return true
   }
 
   /** Ciphers a value with the connection key, waiting for the handshake if it is not done yet. */

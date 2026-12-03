@@ -842,7 +842,10 @@ public class RemoteApplicationSupport {
                     view.writeScope(json);
 
                     // Views born while writing (a segment or a row drawn for the first time) go in this same
-                    // response: the scope just written already refers to them
+                    // response: the scope just written already refers to them. A view already written here and
+                    // marked dirty again meanwhile stays queued for the next message, on purpose: an action may be
+                    // running beside a background flush, and what it changed after the view was written must still
+                    // reach the client
                     if (queue.isEmpty()) {
                         for (var born : this.dirtyViewMap.values()) {
                             if (!written.contains(born.instanceId())) {

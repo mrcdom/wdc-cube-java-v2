@@ -12,4 +12,10 @@ public class HttpPurchaseItemRepository extends HttpRepository<PurchaseItem, Pur
     public HttpPurchaseItemRepository(HttpTransport transport, ModelCodec<PurchaseItem, PurchaseItemCriteria> codec) {
         super(transport, codec, "/api/repo/purchase-item");
     }
+
+    /** The price, which the server takes from the product. */
+    @Override
+    protected void adoptRecorded(PurchaseItem item, PurchaseItem recorded) {
+        item.withPrice(recorded.price());
+    }
 }

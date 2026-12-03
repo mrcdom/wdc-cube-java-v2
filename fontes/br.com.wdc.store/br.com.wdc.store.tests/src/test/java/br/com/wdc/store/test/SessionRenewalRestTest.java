@@ -85,6 +85,21 @@ public class SessionRenewalRestTest {
         assertEquals(1, renewals.get());
     }
 
+    /** A sign-in's access token, and a renewal's, expire with the session, to the second. */
+    @Test
+    public void theAccessToken_expiresWithTheSession() {
+        var auth = new RestAuthClient(new OkHttpTransport(env.baseUrl()));
+        auth.login("jdoe", "jdoe");
+        assertEquals(auth.getExpiresAtEpochSecond(), JwtUtil.validate(auth.accessToken(), SECRET)
+                .expiresAt()
+                .getEpochSecond());
+
+        auth.refresh();
+        assertEquals(auth.getExpiresAtEpochSecond(), JwtUtil.validate(auth.accessToken(), SECRET)
+                .expiresAt()
+                .getEpochSecond());
+    }
+
     /** RestAuthClient.logout revokes the session: its refresh token no longer renews it. */
     @Test
     public void logout_revokesTheRefreshToken() throws Exception {

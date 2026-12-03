@@ -89,6 +89,22 @@ public class PurchaseDataPolicyRestTest {
 		assertEquals("the coffee maker's price, not one sent by the client", 199.99, items.get(0).price(), 0.001);
 	}
 
+	/** A customer's insert comes back as the customer may read it: each item with its key and the price recorded. */
+	@Test
+	public void aCustomersPurchase_comesBackWithWhatTheServerDecided() {
+		var purchase = newPurchase(DBReset.JOHN_DOE_ID, new PurchaseItem()
+				.withProduct(new Product()
+						.withId(DBReset.COFFEE_MAKER_ID))
+				.withAmount(2));
+
+		assertTrue(jdoe.purchases().insert(purchase));
+
+		var item = purchase.items().get(0);
+		assertNotNull("the item's key", item.id());
+		assertEquals(199.99, item.price(), 0.001);
+		assertNotNull("dated by the server", purchase.buyDate());
+	}
+
 	@Test
 	public void customer_cannotSendThePrice() {
 		var e = assertThrows(AccessDeniedException.class, () -> jdoe.purchases().insert(newPurchase(DBReset.JOHN_DOE_ID,

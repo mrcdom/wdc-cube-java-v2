@@ -92,8 +92,13 @@ public class UserApiController {
         var writer = new JsonStreamWriter();
         writer.beginObject();
         writer.name("success").value(success);
-        if (success) { // the id of the row inserted; none when nothing was
+        if (success) { // the id of the row inserted, and the row as the requester may read it; none when nothing was
             writer.name("id").value(user.id());
+            var recorded = recorded(access, user);
+            if (recorded != null) {
+                writer.name("entity");
+                writeUser(writer, recorded);
+            }
         }
         writer.endObject();
         json(ctx, writer);
@@ -395,7 +400,19 @@ public class UserApiController {
      * everything.
      */
     private static DataAccess<User, UserCriteria> access() {
-        return UserDataPolicy.POLICY.accessFor(SecurityEnforcer.requireAuthenticated());
+        return SecurityEnforcer.accessTo(UserDataPolicy.POLICY);
+    }
+
+    /**
+     * The user just inserted, read back as a fetch by id would read it, in the insert's transaction. {@code null} when
+     * it is out of the requester's reach.
+     */
+    private static User recorded(DataAccess<User, UserCriteria> access, User inserted) {
+        var criteria = new UserCriteria()
+                .withUserId(inserted.id());
+        var plan = access.prepareReadBack(criteria, inserted);
+        var found = repo().fetch(criteria, 0, 1);
+        return found.isEmpty() ? null : plan.apply(found.get(0));
     }
 
     /** The user by id, through the same rules as a fetch; {@code null} when absent or out of reach. */

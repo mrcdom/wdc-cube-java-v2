@@ -180,6 +180,31 @@ public abstract class AbstractPurchaseRepositoryTest {
 		assertEquals(DBReset.JOHN_DOE_ID, fetched.user().id());
 	}
 
+	/**
+	 * After an insert the purchase holds what is recorded: the date as the column keeps it, and each item its key and the
+	 * price the server took from the product — in-process, and through the API's answer.
+	 */
+	@Test
+	public void afterAnInsert_thePurchaseAndItsItemsHoldWhatIsRecorded() {
+		var purchase = new Purchase()
+				.withBuyDate(OffsetDateTime.parse("2026-03-10T12:00:00.123456789-03:00"))
+				.withUser(new User()
+						.withId(DBReset.JOHN_DOE_ID))
+				.withItems(List.of(new PurchaseItem()
+						.withProduct(new Product()
+								.withId(DBReset.WILSON_BALL_ID))
+						.withAmount(2)));
+
+		assertTrue(repo().insert(purchase));
+
+		var item = purchase.items()
+				.get(0);
+		assertNotNull("the item's key", item.id());
+		assertEquals("the product's price", Double.valueOf(45.30), item.price());
+		var fetched = repo().fetchById(purchase.id(), purchaseProjectionWithUser());
+		assertEquals(fetched.buyDate(), purchase.buyDate());
+	}
+
 	@Test
 	public void insert_keepsTheInstantWhateverTheOffset() {
 		var instant = OffsetDateTime.parse("2026-03-10T12:00:00Z");
