@@ -64,7 +64,7 @@ public class PurchaseItemApiController {
                 .security(Doc.BEARER)
                 .requestBody(Doc.body("#/components/schemas/PurchaseItem"))
                 .responses(new ApiResponses()
-                        .addApiResponse("201", Doc.ok("#/components/schemas/InsertResult"))
+                        .addApiResponse("200", Doc.ok("#/components/schemas/InsertResult"))
                         .addApiResponse("401", Doc.unauthorized())
                         .addApiResponse("403", Doc.forbidden()));
         api.path(insertPath(prefix), new PathItem().post(operation));

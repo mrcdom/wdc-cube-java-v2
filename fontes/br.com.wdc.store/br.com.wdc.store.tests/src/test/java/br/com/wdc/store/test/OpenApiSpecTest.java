@@ -208,4 +208,26 @@ public class OpenApiSpecTest {
                     json.contains(entity + "FetchRequest"));
         }
     }
+
+    /**
+     * An insert answers 200, with whether the row was made in its body: the contract says so, not 201. The calls of
+     * {@code OpenApiPathsServedTest} send no valid entity, so they never reach that answer.
+     */
+    @Test
+    public void anInsertIsDocumentedAs200() {
+        var paths = spec().getAsJsonObject("paths");
+        var inserts = 0;
+        for (var path : paths.entrySet()) {
+            if (path.getKey().endsWith("/insert")) {
+                var responses = path.getValue()
+                        .getAsJsonObject()
+                        .getAsJsonObject("post")
+                        .getAsJsonObject("responses");
+                assertTrue(path.getKey(), responses.has("200"));
+                assertTrue(path.getKey(), !responses.has("201"));
+                inserts++;
+            }
+        }
+        assertEquals(4, inserts);
+    }
 }
