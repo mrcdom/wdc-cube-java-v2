@@ -170,8 +170,8 @@ public class RootPresenter extends AbstractCubePresenter<StoreApplication> {
         } else {
             this.scope.errorMessage.set(Messages.errorUnexpectedWithCause(caught.getMessage()));
         }
-        // The same message again is still a new alert: the prop alone would not redraw
-        this.update();
+        // The same message again is still a new error: the count tells the view to show it again
+        this.scope.errorSeq.set(this.scope.errorSeq.get() + 1);
         (logger != null ? logger : LOG).error(message, caught);
     }
 
