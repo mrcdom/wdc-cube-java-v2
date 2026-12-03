@@ -104,15 +104,42 @@ public class DataAccess<E, C extends Criteria> {
     }
 
     /**
-     * A row just created, as the requester may read it: what it holds — what the server decided too, as the items'
-     * prices — trimmed by the grants that reach it, as a read of those fields would show it. What the requester may
-     * not read is left out, not refused: it did not ask to read it.
+     * Adapts the read of a row just created, to answer the insert with it as recorded — what the server decided
+     * included, as an item's price: the entity's default shape, and each collection the new row came with (the items
+     * of a new purchase) by its rows' default shape. As without a projection, what the requester may not read is left
+     * out instead of refused: it did not ask to read it.
+     *
+     * @param created the row as it was sent and inserted: only which of its collections hold rows is looked at
+     * @return the plan that shapes the row read back
      */
-    public E shapeCreated(E row) {
-        if (row == null) {
-            return null;
+    public ReadPlan<E> prepareReadBack(C criteria, E created) {
+        var shape = shape(readBackShape(created), criteria, true);
+        entity.setProjection(criteria, shape.fetch);
+        return shape::apply;
+    }
+
+    /**
+     * The default shape, with each collection that {@code created} holds rows in, by its rows' default shape and limited
+     * to as many rows.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    E readBackShape(E created) {
+        var requested = entity.defaultShape();
+        entity.key()
+                .mark(requested);
+        for (var fieldName : entity.fieldNames()) {
+            var field = entity.field(fieldName);
+            if (field.kind() == Kind.COLLECTION && field.get(created) instanceof List<?> rows && !rows.isEmpty()) {
+                var target = field.targetEntity();
+                var row = target.defaultShape();
+                target.key()
+                        .mark(row);
+                // as many rows as came: a repository that asks a limit of the collection has it
+                field.setRaw(requested, new ProjectionList(row, target.newCriteria())
+                        .withLimit(rows.size()));
+            }
         }
-        return shape(row, null, true).apply(row);
+        return requested;
     }
 
     /** Restricts a count to the rows a read with the same criteria would return. */
@@ -555,9 +582,10 @@ public class DataAccess<E, C extends Criteria> {
         }
 
         @Override
-        public E shapeCreated(E row) {
-            clearUnread(policy, row, new IdentityHashMap<>());
-            return row;
+        public ReadPlan<E> prepareReadBack(C criteria, E created) {
+            policy.entity()
+                    .setProjection(criteria, readBackShape(created));
+            return prepareRead(criteria);
         }
 
         /** Clears, in the row and in the rows it relates, the fields no one may read ({@link DataPolicy#unreadByAnyone}). */

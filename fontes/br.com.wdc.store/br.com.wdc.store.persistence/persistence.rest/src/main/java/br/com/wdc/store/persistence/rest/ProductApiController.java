@@ -85,8 +85,11 @@ public class ProductApiController {
         writer.name("success").value(success);
         if (success) { // the id of the row inserted, and the row as the requester may read it; none when nothing was
             writer.name("id").value(product.id());
-            writer.name("entity");
-            codec.writeEntity(writer, access.shapeCreated(product));
+            var recorded = recorded(access, product);
+            if (recorded != null) {
+                writer.name("entity");
+                codec.writeEntity(writer, recorded);
+            }
         }
         writer.endObject();
         json(ctx, writer);
@@ -417,6 +420,18 @@ public class ProductApiController {
     /** What the requester may do with this entity, by {@link ProductDataPolicy}; without security, everything. */
     private static DataAccess<Product, ProductCriteria> access() {
         return SecurityEnforcer.accessTo(ProductDataPolicy.POLICY);
+    }
+
+    /**
+     * The row just inserted, read back as a fetch by id would read it, in the insert's transaction: what the server
+     * decided included. {@code null} when it is out of the requester's reach.
+     */
+    private static Product recorded(DataAccess<Product, ProductCriteria> access, Product inserted) {
+        var criteria = new ProductCriteria()
+                .withProductId(inserted.id());
+        var plan = access.prepareReadBack(criteria, inserted);
+        var found = repo().fetch(criteria, 0, 1);
+        return found.isEmpty() ? null : plan.apply(found.get(0));
     }
 
     /** The row by id, through the same rules as a fetch; {@code null} when absent or out of reach. */
