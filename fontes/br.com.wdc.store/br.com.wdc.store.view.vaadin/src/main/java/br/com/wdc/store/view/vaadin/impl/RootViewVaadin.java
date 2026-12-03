@@ -14,6 +14,8 @@ public class RootViewVaadin extends AbstractViewVaadin<RootScope> {
     private boolean notRendered = true;
     private Div contentPane;
     private AbstractViewVaadin<?> currentContentView;
+    /** The count of the last unexpected error shown: a toast goes out only for a new one. */
+    private int shownErrorSeq;
 
     public RootViewVaadin(StoreVaadinApplication app, RootScope scope) {
         super("root", app, scope, new Div());
@@ -45,12 +47,15 @@ public class RootViewVaadin extends AbstractViewVaadin<RootScope> {
             this.currentContentView = newContentView;
         }
 
-        // An unexpected error: shown once, as a notification over the content
+        // An unexpected error: a toast over the content, once per error (the count tells a new one)
+        var errorSeq = this.scope.errorSeq.get();
         var error = this.scope.errorMessage.get();
-        if (error != null) {
-            this.scope.errorMessage.setSilently(null);
-            Notification.show(text(error), 8000, Notification.Position.TOP_CENTER)
-                    .addThemeVariants(NotificationVariant.LUMO_ERROR);
+        if (errorSeq != this.shownErrorSeq) {
+            this.shownErrorSeq = errorSeq;
+            if (error != null) {
+                Notification.show(text(error), 8000, Notification.Position.TOP_CENTER)
+                        .addThemeVariants(NotificationVariant.LUMO_ERROR);
+            }
         }
     }
 

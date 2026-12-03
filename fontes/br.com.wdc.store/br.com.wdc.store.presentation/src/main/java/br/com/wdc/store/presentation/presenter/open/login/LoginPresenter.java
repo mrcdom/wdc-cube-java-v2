@@ -1,5 +1,7 @@
 package br.com.wdc.store.presentation.presenter.open.login;
 
+import org.apache.commons.lang3.StringUtils;
+
 import br.com.wdc.framework.commons.lang.CoerceUtils;
 import br.com.wdc.framework.commons.log.Log;
 import br.com.wdc.framework.cube.AbstractCubePresenter;
@@ -9,6 +11,7 @@ import br.com.wdc.framework.cube.ScopeSlot;
 import br.com.wdc.framework.domain.exception.AccessDeniedException;
 import br.com.wdc.framework.domain.exception.OfflineException;
 import br.com.wdc.framework.domain.exception.TooManyRequestsException;
+import br.com.wdc.framework.domain.security.AuthenticationService;
 import br.com.wdc.store.i18n.Messages;
 import br.com.wdc.store.presentation.StorageKeys;
 import br.com.wdc.store.presentation.StoreApplication;
@@ -88,6 +91,15 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
                 : Messages.errorSigninTooMany());
     }
 
+    /** The credentials were right, but what follows the sign-in failed: an unexpected error, not a connection one. */
+    private void alertSignInFailed(Throwable caught) {
+        scope.errorCode.set(8);
+        scope.errorMessage.set(StringUtils.isBlank(caught.getMessage())
+                ? Messages.errorUnexpected()
+                : Messages.errorUnexpectedWithCause(caught.getMessage()));
+        LOG.error("enter: the Home could not open after the sign-in", caught);
+    }
+
     private void alertConnectionError(Throwable caught) {
         scope.errorCode.set(5);
         scope.errorMessage.set(Messages.errorConnection());
@@ -111,22 +123,12 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
             }
         }
 
+        CredentialsCheck.Result result;
         try {
-            var result = new CredentialsCheck()
+            result = new CredentialsCheck()
                     .withUserName(userName)
                     .withPassword(password)
                     .run();
-
-            if (result == null || result.subject() == null || result.subject().getId() == null) {
-                app.setSubject(null);
-                this.alertUserOrPasswordNotRecognize();
-            } else {
-                if (result.persistentToken() != null) {
-                    app.clientPersistentStore().secure().set(StorageKeys.AUTH_TOKEN, result.persistentToken());
-                }
-                app.setSubject(result.subject());
-                new HomeKeys(app).flip();
-            }
         } catch (Exception caught) {
             if (caught instanceof OfflineException) {
                 this.alertDatabaseIsOffline();
@@ -145,8 +147,45 @@ public class LoginPresenter extends AbstractCubePresenter<StoreApplication> {
 
             LOG.error("enter", caught);
             this.alertConnectionError(caught);
+            return;
         } finally {
             scope.loading.set(false);
+        }
+
+        if (result == null || result.subject() == null || result.subject().getId() == null) {
+            app.setSubject(null);
+            this.alertUserOrPasswordNotRecognize();
+            return;
+        }
+
+        if (result.persistentToken() != null) {
+            app.clientPersistentStore().secure().set(StorageKeys.AUTH_TOKEN, result.persistentToken());
+        }
+        app.setSubject(result.subject());
+        try {
+            new HomeKeys(app).flip();
+        } catch (RuntimeException homeFailed) {
+            // The credentials were right, but the Home could not open: the login stays as it was (the failed
+            // navigation was undone), so the sign-in is undone too, and the login says so where it says the rest
+            this.undoSignIn();
+            this.alertSignInFailed(homeFailed);
+        } catch (Error broken) {
+            this.undoSignIn();
+            throw broken;
+        }
+    }
+
+    private void undoSignIn() {
+        app.setSubject(null);
+        var secure = app.clientPersistentStore().secure();
+        secure.remove(StorageKeys.AUTH_TOKEN);
+        var authService = AuthenticationService.BEAN.get();
+        if (authService != null) {
+            try {
+                authService.logout(secure.get(StorageKeys.AUTH_REFRESH_TOKEN));
+            } catch (RuntimeException logoutFailed) {
+                LOG.warn("Ending the session of a sign-in whose Home failed: {}", logoutFailed.toString());
+            }
         }
     }
 }

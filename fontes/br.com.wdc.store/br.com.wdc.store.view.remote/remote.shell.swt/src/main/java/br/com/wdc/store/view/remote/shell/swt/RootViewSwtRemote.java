@@ -31,6 +31,8 @@ class RootViewSwtRemote extends RootViewSwt {
 			}, contentId));
 		}
 		scope.errorMessage.set(WireMessages.messageOf(s, "errorMessage"));
+		var errorSeq = s.getLong("errorSeq");
+		scope.errorSeq.set(errorSeq != null ? errorSeq.intValue() : 0);
 		return scope;
 	}
 }
