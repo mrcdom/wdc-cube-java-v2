@@ -1,7 +1,7 @@
 # 0037. A failed navigation is undone, not walked back
 
 - **Date:** 2026-12-03
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0039](0039-what-a-failed-navigation-cannot-undo-waits-for-its-commit.md)
 
 ## Context
 
@@ -42,4 +42,5 @@ Two more ways to a stuck application:
 - A scope no presenter reaches is not recorded: one no presenter bound and that is not yet in a prop of one that is (a segment kept in a field of the presenter, set into the scope later). Set a segment into its prop before changing it, as the Store does.
 - A prop of another application is not recorded, even on the same thread.
 - A list in a prop changed in place, instead of replaced, is not recorded. The Store replaces its lists.
+- [0039](0039-what-a-failed-navigation-cannot-undo-waits-for-its-commit.md) closes most of what this contract left to discipline: effects outside the props wait for the commit (`afterCommit`), a collection in a prop is an unmodifiable copy, what the view wrote meanwhile and the kept props are left, and a change on another thread is refused.
 - Code that caught `AssertionError` for the redirect limit must catch `IllegalStateException`.

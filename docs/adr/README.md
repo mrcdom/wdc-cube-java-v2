@@ -26,7 +26,7 @@ A record is not edited once accepted, except to fix a mistake or a link. A decis
 | [0018](0018-five-view-technologies-share-the-presenters.md) | Five view technologies share the same presenters and scopes | Accepted |
 | [0019](0019-api-response-headers.md) | Security headers, cache and Server-Timing on every API response | Accepted |
 | [0020](0020-the-price-of-an-item-is-its-products.md) | The price of an item is always its product's, for every role | Accepted |
-| [0021](0021-actions-run-one-at-a-time.md) | The actions of one application run one at a time | Accepted |
+| [0021](0021-actions-run-one-at-a-time.md) | The actions of one application run one at a time | Accepted; amended by 0039 |
 | [0022](0022-computed-state-in-every-host.md) | Computed state is committed once per paint cycle, in every host | Accepted |
 | [0023](0023-remote-channel-key-per-connection.md) | The remote channel: a key agreed per connection, HMAC signatures, a versioned protocol | Accepted |
 | [0024](0024-scram-sign-in.md) | Sign-in with SCRAM-SHA-256; failed sign-ins slow the account down | Accepted |
@@ -42,7 +42,8 @@ A record is not edited once accepted, except to fix a mistake or a link. A decis
 | [0034](0034-a-login-is-unique-whatever-its-case.md) | A login is unique whatever its case | Accepted |
 | [0035](0035-a-remote-view-follows-its-user.md) | A remote view follows its user | Accepted |
 | [0036](0036-the-row-cap-holds-for-collections.md) | What a projection may ask is the repository's to say | Accepted |
-| [0037](0037-a-failed-navigation-is-undone-not-walked-back.md) | A failed navigation is undone, not walked back | Accepted |
+| [0037](0037-a-failed-navigation-is-undone-not-walked-back.md) | A failed navigation is undone, not walked back | Accepted; amended by 0039 |
 | [0038](0038-the-cart-buys-at-the-total-it-shows.md) | The cart buys at the total it shows | Accepted |
+| [0039](0039-what-a-failed-navigation-cannot-undo-waits-for-its-commit.md) | What a failed navigation cannot undo waits for its commit | Accepted |
 
 New record: copy the shape of an existing one (`# NNNN. <decision as a sentence>`, Date, Status, Context, Decision, Consequences, and Alternatives considered when there were real ones), take the next number, and add it to this table.

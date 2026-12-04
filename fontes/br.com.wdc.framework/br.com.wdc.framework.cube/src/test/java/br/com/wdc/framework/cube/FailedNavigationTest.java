@@ -30,6 +30,8 @@ public class FailedNavigationTest {
     static final class PageScope extends Scope {
         final Prop<String> shown = prop("");
         final Prop<Scope> panel = prop();
+        /** Something said to the user: a failed navigation leaves it. */
+        final Prop<String> notice = keptProp(null);
     }
 
     /** A segment of the home: no presenter binds it, it reaches the application through the scope that holds it. */
@@ -48,6 +50,12 @@ public class FailedNavigationTest {
         boolean loop;
         /** Another application, whose scope the home changes while it opens (as on the same thread). */
         App other;
+        /** Run by every presenter of these places at the start of its applyParameters, with its name. */
+        java.util.function.Consumer<String> onApply = name -> {
+        };
+        /** Run by every presenter of these places when released, with its name. */
+        java.util.function.Consumer<String> onRelease = name -> {
+        };
 
         @Override
         public CubePlace getRootPlace() {
@@ -99,6 +107,7 @@ public class FailedNavigationTest {
         public void release() {
             released = true;
             app.log.add(name + "-");
+            app.onRelease.accept(name);
         }
     }
 
@@ -111,6 +120,7 @@ public class FailedNavigationTest {
         @Override
         public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
             app.log.add(name + (initialization ? "+" : ""));
+            app.onApply.accept(name);
             if (deepest) {
                 app.root.content.set(this.scope); // the root's slot
             }
@@ -128,6 +138,7 @@ public class FailedNavigationTest {
         @Override
         public boolean applyParameters(CubeIntent intent, boolean initialization, boolean deepest) {
             app.log.add(name + (initialization ? "+" : ""));
+            app.onApply.accept(name);
             return true;
         }
     }
@@ -386,5 +397,162 @@ public class FailedNavigationTest {
         assertLive(app, Places.ROOT, Places.OPEN);
         assertTrue(app.navigate(Places.HOME, app.newIntent()));
         assertLive(app, Places.ROOT, Places.HOME);
+    }
+
+    // :: What lives outside the props waits for the commit
+
+    @Test
+    public void anEffect_runsOnceTheCompositionIsAccepted_withNoNavigationRunning() {
+        var app = appAt(Places.OPEN);
+        var during = new ArrayList<CubeNavigation<?>>();
+        app.onApply = name -> {
+            if (name.equals("home")) {
+                app.afterCommit(() -> {
+                    during.add(app.navigation);
+                    app.log.add("effect");
+                });
+            }
+        };
+
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+
+        assertEquals(List.of("root", "home+", "open-", "effect"), app.log);
+        assertEquals(1, during.size());
+        assertNull("no navigation runs: what an effect changes is not journaled", during.get(0));
+    }
+
+    @Test
+    public void aNavigationThatFails_neverRunsItsEffects() {
+        var app = appAt(Places.HOME);
+        app.onApply = name -> app.afterCommit(() -> app.log.add("effect of " + name));
+        app.detailFailures = 1;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
+
+        assertFalse(app.log.toString(), app.log.stream()
+                .anyMatch(line -> line.startsWith("effect")));
+
+        app.onApply = name -> {
+        };
+        assertTrue(app.navigate(Places.HOME, app.newIntent()));
+        assertFalse("nothing left over for the next commit", app.log.stream()
+                .anyMatch(line -> line.startsWith("effect")));
+    }
+
+    @Test
+    public void anEffectAskedForOutsideANavigation_runsAtOnce() {
+        var app = appAt(Places.HOME);
+
+        app.afterCommit(() -> app.log.add("effect"));
+
+        assertEquals(List.of("effect"), app.log);
+    }
+
+    @Test
+    public void theEffectsOfAnInterruptedNavigation_runAtTheCommitOfTheRedirect() {
+        var app = appAt(Places.OPEN);
+        var asked = new int[1];
+        app.onApply = name -> {
+            if (name.equals("root") && asked[0]++ == 0) { // by the navigation the open area interrupts
+                app.afterCommit(() -> app.log.add("effect"));
+            }
+        };
+        app.signedIn = true; // the open area redirects to the home
+
+        app.navigate(Places.OPEN, app.newIntent());
+
+        assertLive(app, Places.ROOT, Places.HOME);
+        assertEquals("asked for by the first navigation, run once by the redirect that went through", 1, app.log.stream()
+                .filter("effect"::equals)
+                .count());
+    }
+
+    @Test
+    public void anEffectAskedForByAReleaseOnTheWayBack_runsAtOnce() {
+        var app = appAt(Places.HOME);
+        app.onRelease = name -> app.afterCommit(() -> app.log.add("effect of " + name + "'s release"));
+        app.detailFailures = 1;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
+
+        assertTrue(app.log.toString(), app.log.contains("effect of detail's release"));
+    }
+
+    @Test
+    public void anEffectThatFails_reachesTheCaller_withTheCompositionKept_andTheOthersRun() {
+        var app = appAt(Places.OPEN);
+        app.onApply = name -> {
+            if (name.equals("home")) {
+                app.afterCommit(() -> {
+                    throw new IllegalStateException("effect failed");
+                });
+                app.afterCommit(() -> app.log.add("second effect"));
+            }
+        };
+
+        var caught = assertThrows(IllegalStateException.class, () -> app.navigate(Places.HOME, app.newIntent()));
+
+        assertEquals("effect failed", caught.getMessage());
+        assertTrue(app.log.contains("second effect"));
+        assertNull(app.navigation);
+        assertLive(app, Places.ROOT, Places.HOME);
+    }
+
+    // :: What the journal takes back
+
+    @Test
+    public void aKeptProp_isLeftAsTheFailedNavigationSetIt() {
+        var app = appAt(Places.HOME);
+        var home = presenterAt(app, Places.HOME);
+        app.onApply = name -> {
+            if (name.equals("home")) {
+                home.scope.notice.set("the detail may fail: its data is partial");
+            }
+        };
+        app.detailFailures = 1;
+
+        assertThrows(IllegalStateException.class, () -> app.navigate(Places.DETAIL, app.newIntent()));
+
+        assertEquals("own panels", home.scope.shown.get());
+        assertEquals("the detail may fail: its data is partial", home.scope.notice.get());
+    }
+
+    @Test
+    public void aPropWrittenSilentlySinceTheNavigationSetIt_keepsThatValue() {
+        var app = appAt(Places.HOME);
+        var home = presenterAt(app, Places.HOME);
+
+        app.navigation = new CubeNavigation<>(app);
+        var journal = app.navigation.journal;
+        home.scope.shown.set("cleared by the navigation");
+        home.scope.shown.setSilently("typed by the user meanwhile");
+        app.navigation = null;
+        journal.undo();
+
+        assertEquals("typed by the user meanwhile", home.scope.shown.get());
+    }
+
+    @Test
+    public void aPropChangedOnAnotherThreadWhileANavigationRuns_isRefused() throws Exception {
+        var app = appAt(Places.HOME);
+        var home = presenterAt(app, Places.HOME);
+        app.navigation = new CubeNavigation<>(app);
+        var failures = new ArrayList<Throwable>();
+
+        var other = new Thread(() -> {
+            try {
+                home.scope.shown.set("pushed");
+            } catch (Throwable caught) {
+                failures.add(caught);
+            }
+            home.scope.shown.setSilently("typed"); // what the view writes back is not refused
+        });
+        other.start();
+        other.join(5_000);
+        app.navigation = null;
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0) instanceof IllegalStateException);
+        assertEquals("typed", home.scope.shown.get());
     }
 }

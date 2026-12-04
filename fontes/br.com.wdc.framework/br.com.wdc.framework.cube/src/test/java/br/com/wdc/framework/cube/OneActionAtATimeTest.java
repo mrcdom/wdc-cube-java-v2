@@ -2,6 +2,7 @@ package br.com.wdc.framework.cube;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -65,5 +66,103 @@ public class OneActionAtATimeTest {
         p.outer.run();
 
         assertEquals(List.of("outer", "second"), p.calls);
+    }
+
+    @Test
+    public void theActionsThatWait_runInTheOrderTheyArrived() throws Exception {
+        var app = new GuardedActionTest.RecordingApp();
+        var order = Collections.synchronizedList(new ArrayList<String>());
+        var holding = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var holder = new Thread(() -> app.runExclusively(() -> {
+            holding.countDown();
+            await(release);
+        }));
+        holder.start();
+        assertTrue(holding.await(5, TimeUnit.SECONDS));
+
+        var waiting = new ArrayList<Thread>();
+        for (var name : List.of("click", "back", "push", "timer")) {
+            var t = new Thread(() -> app.runExclusively(() -> order.add(name)));
+            t.start();
+            awaitWaiting(t);
+            waiting.add(t);
+        }
+        release.countDown();
+        holder.join(5_000);
+        for (var t : waiting) {
+            t.join(5_000);
+        }
+
+        assertEquals(List.of("click", "back", "push", "timer"), order);
+    }
+
+    @Test
+    public void anActionThatAwaits_letsTheOthersRun_andGoesOnInItsTurn() throws Exception {
+        var app = new GuardedActionTest.RecordingApp();
+        var calls = Collections.synchronizedList(new ArrayList<String>());
+        var answer = new Answer<Boolean>();
+
+        var asking = new Thread(() -> app.runExclusively(() -> {
+            calls.add("asks");
+            app.runExclusively(() -> calls.add("nested, before"));
+            calls.add("answered " + app.await(answer));
+            app.runExclusively(() -> calls.add("nested, after"));
+        }));
+        asking.start();
+        awaitWaiting(asking);
+        assertEquals(List.of("asks", "nested, before"), calls);
+
+        var other = new Thread(() -> app.runExclusively(() -> calls.add("another action")));
+        other.start();
+        other.join(5_000);
+        assertFalse("another action ran while it waited", other.isAlive());
+
+        app.runExclusively(() -> {
+            calls.add("the click answers");
+            answer.complete(true);
+            calls.add("the click ends");
+        });
+        asking.join(5_000);
+
+        assertEquals(List.of("asks", "nested, before", "another action", "the click answers", "the click ends",
+                "answered true", "nested, after"), calls);
+    }
+
+    @Test
+    public void await_isOnlyForAnActionOutsideANavigation() {
+        var app = new GuardedActionTest.RecordingApp();
+        var answer = new Answer<String>();
+        answer.complete("given");
+
+        assertThrows(IllegalStateException.class, () -> app.await(answer));
+        app.runExclusively(() -> assertEquals("given", app.await(answer)));
+
+        app.navigation = new CubeNavigation<>(app);
+        try {
+            app.runExclusively(() -> assertThrows(IllegalStateException.class, () -> app.await(answer)));
+        } finally {
+            app.navigation = null;
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread()
+                    .interrupt();
+        }
+    }
+
+    /** Waits until the thread stops on a lock or a wait. */
+    private static void awaitWaiting(Thread thread) {
+        var deadline = System.nanoTime() + 2_000_000_000L;
+        while (thread.getState() != Thread.State.WAITING && thread.getState() != Thread.State.BLOCKED) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError(thread + " never waited");
+            }
+            Thread.onSpinWait();
+        }
     }
 }

@@ -40,12 +40,21 @@ public abstract class Scope {
 
     /** A prop with no value. */
     protected final <T> Prop<T> prop() {
-        return new Prop<>(this, null);
+        return new Prop<>(this, null, false);
     }
 
     /** A prop with an initial value. */
     protected final <T> Prop<T> prop(T initial) {
-        return new Prop<>(this, initial);
+        return new Prop<>(this, initial, false);
+    }
+
+    /**
+     * A prop a failed navigation does not take back: what it holds is not part of the composition but something said to
+     * the user, such as a notice and the count of notices. A navigation that fails after emitting a notice leaves it
+     * shown, next to the failure.
+     */
+    protected final <T> Prop<T> keptProp(T initial) {
+        return new Prop<>(this, initial, true);
     }
 
     /** Who is told when a prop changes: what draws this scope. {@code null} tells no one. */
@@ -106,13 +115,15 @@ public abstract class Scope {
      * The journal of the navigation running in this scope's application: of the presenter that bound it or, for a
      * segment or a row, of the first scope up the owners that has one. {@code null} outside a navigation, and for a
      * scope no presenter reaches (a remote shell's, or one not yet set into a prop).
+     *
+     * @throws IllegalStateException on a thread other than the navigation's
      */
     final PropJournal journal() {
         for (var scope = this; scope != null; scope = scope.owner) {
             var application = scope.app;
             if (application != null) {
                 var navigation = application.navigation;
-                return navigation != null ? navigation.journal : null;
+                return navigation != null ? navigation.journalFor(this) : null;
             }
         }
         return null;
