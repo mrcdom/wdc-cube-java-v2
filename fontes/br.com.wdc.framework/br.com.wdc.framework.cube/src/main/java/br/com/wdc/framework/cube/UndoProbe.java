@@ -236,14 +236,13 @@ public final class UndoProbe implements CubeApplication.NavigationProbe {
 
     /**
      * The object, by identity: its class and a number given the first time it is seen in this check. A lambda is named by
-     * where it was written; what it captured is compared field by field.
+     * its whole class name, which is one per place it was written in the code (the hidden class an invokedynamic is bound
+     * to, {@code Outer$$Lambda/0x…}, the same for the whole process); what it captured is compared field by field.
      */
     private static String describe(Object value, IdentityHashMap<Object, Integer> ids) {
         var type = value.getClass();
         if (isLambda(value)) {
-            var name = type.getName();
-            var cut = name.indexOf('/');
-            return "lambda " + (cut < 0 ? name : name.substring(0, cut));
+            return "lambda " + type.getName();
         }
         var id = ids.computeIfAbsent(value, v -> ids.size() + 1);
         return type.getSimpleName() + "#" + id;
