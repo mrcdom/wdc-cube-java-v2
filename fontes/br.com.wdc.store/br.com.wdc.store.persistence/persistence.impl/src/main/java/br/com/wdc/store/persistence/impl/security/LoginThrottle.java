@@ -13,7 +13,6 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
 
 import br.com.wdc.framework.domain.exception.ConstraintViolationException;
 import br.com.wdc.framework.domain.exception.TooManyRequestsException;
