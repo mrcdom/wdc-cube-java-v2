@@ -39,6 +39,7 @@ public class UndoProbeTest {
         /** The rules a page breaks, when set. */
         boolean privateField;
         boolean inPlace;
+        boolean swapsCallback;
         int navigations;
 
         @Override
@@ -84,6 +85,8 @@ public class UndoProbeTest {
 
         private ScopeSlot ownerSlot;
         private String lastShown = "";
+        /** What runs when the page is shown: another lambda of the same class for page b. */
+        private Runnable onShow = this::showA;
 
         PagePresenter(App app) {
             super(app, new PageScope());
@@ -99,11 +102,22 @@ public class UndoProbeTest {
             if (app.privateField) {
                 this.lastShown = page;
             }
+            if (app.swapsCallback) {
+                this.onShow = page.equals("b") ? this::showB : this::showA;
+            }
             if (app.inPlace) {
                 this.scope.holder.get().text = page;
             }
             this.ownerSlot.setScope(this.scope);
             return true;
+        }
+
+        private void showA() {
+            this.lastShown = "a";
+        }
+
+        private void showB() {
+            this.lastShown = "b";
         }
     }
 
@@ -169,6 +183,26 @@ public class UndoProbeTest {
         var difference = probe.differences()
                 .get(0);
         assertTrue(difference, difference.endsWith("holder.value.text: a -> b"));
+    }
+
+    @Test
+    public void aLambdaReplacedByAnotherOfTheSameClass_isReported() {
+        var app = new App();
+        app.swapsCallback = true;
+        var probe = UndoProbe.install(app);
+
+        go(app, "a");
+        go(app, "b");
+
+        assertEquals(probe.differences()
+                .toString(), 1, probe.differences()
+                        .size());
+        assertTrue(probe.differences()
+                .get(0), probe.differences()
+                        .get(0)
+                        .contains(".onShow: lambda "));
+        page(app).onShow.run();
+        assertEquals("b", page(app).lastShown);
     }
 
     @Test
