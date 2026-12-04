@@ -90,4 +90,20 @@ public class PropTest {
         assertSame(scope, p.scope);
         assertSame(scope, p.scope());
     }
+
+    @Test
+    public void aCollection_isKeptAsAnUnmodifiableCopy() {
+        var p = new CounterPresenter();
+        var lines = new java.util.ArrayList<>(List.of("a"));
+
+        p.scope.lines.set(lines);
+        lines.add("b");
+
+        assertEquals("a change in place does not reach the prop", List.of("a"), p.scope.lines.get());
+        org.junit.Assert.assertThrows(UnsupportedOperationException.class, () -> p.scope.lines.get()
+                .add("c"));
+
+        p.scope.lines.set(List.of("a", "b"));
+        assertEquals(List.of("a", "b"), p.scope.lines.get());
+    }
 }

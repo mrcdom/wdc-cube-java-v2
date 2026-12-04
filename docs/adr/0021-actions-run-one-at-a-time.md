@@ -1,7 +1,7 @@
 # 0021. The actions of one application run one at a time
 
 - **Date:** 2026-11-26
-- **Status:** Accepted; supersedes the paragraph on serialization of [0004](0004-actions-are-guarded-scope-fields.md)
+- **Status:** Accepted; supersedes the paragraph on serialization of [0004](0004-actions-are-guarded-scope-fields.md); the plain monitor is replaced by turns in arrival order, with `await`, in [0039](0039-what-a-failed-navigation-cannot-undo-waits-for-its-commit.md)
 
 ## Context
 

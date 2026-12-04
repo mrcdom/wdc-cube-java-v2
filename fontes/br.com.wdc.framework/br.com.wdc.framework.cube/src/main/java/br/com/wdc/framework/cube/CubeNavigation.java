@@ -34,6 +34,21 @@ public class CubeNavigation<T extends CubeApplication> {
     /** The composition was accepted: a failure from here on (a release, the history) is not undone. */
     private boolean committed;
 
+    /** Going back: an effect asked for from here on (by a release) runs at once. */
+    private boolean rollingBack;
+
+    /**
+     * What runs once the composition is accepted ({@link CubeApplication#afterCommit}); handed to the navigation that
+     * interrupts this one, like the journal.
+     */
+    List<Runnable> effects = new ArrayList<>();
+
+    /** A probe's trial ({@link UndoProbe}): everything but the commit, then undone as a failure would be. */
+    boolean trial;
+
+    /** The thread the navigation runs on: a prop changed on another one while it runs is refused. */
+    final Thread thread = Thread.currentThread();
+
     @SuppressWarnings("unchecked")
     public CubeNavigation(CubeApplication app) {
         this.reflowCount = 1;
@@ -51,9 +66,10 @@ public class CubeNavigation<T extends CubeApplication> {
      * When it fails, with any {@link Throwable}, and was not interrupted, the composition from before it comes back as it
      * was, without walking the places again: the presenters it created are released (leaves first), every prop it
      * changed gets its value back and is drawn again, and the slot is given back; then the failure is thrown to the
-     * caller. No {@code applyParameters} runs on the way back, so no rule that depends on data can lead elsewhere. A
-     * failure once the composition was accepted (releasing what it left out, the history) reaches the caller with the
-     * new composition kept: it is not undone.
+     * caller. No {@code applyParameters} runs on the way back, so no rule that depends on data can lead elsewhere. What
+     * the navigation asked to run once it is accepted ({@link CubeApplication#afterCommit}) never runs. A failure once the
+     * composition was accepted (releasing what it left out, the history, an effect) reaches the caller with the new
+     * composition kept: it is not undone.
      * </p>
      */
     public boolean execute(CubePlace target, CubeIntent targetIntent) {
@@ -107,6 +123,9 @@ public class CubeNavigation<T extends CubeApplication> {
             }
 
             if (notInterruped) {
+                if (this.trial) {
+                    throw new TrialEnd();
+                }
                 commit(nextPresenters);
             }
             return result;
@@ -122,7 +141,31 @@ public class CubeNavigation<T extends CubeApplication> {
         this.notInterruped = false;
     }
 
+    /** Keeps {@code effect} for the commit; {@code false} when the navigation is going back, and it should run at once. */
+    boolean addEffect(Runnable effect) {
+        if (this.rollingBack) {
+            return false;
+        }
+        this.effects.add(effect);
+        return true;
+    }
+
+    /**
+     * A prop is about to change while this navigation runs: on its thread it goes to the journal; on another thread it
+     * is refused, since that change would be undone with a navigation it is not part of, or interleave with it.
+     */
+    PropJournal journalFor(Scope scope) {
+        if (Thread.currentThread() != this.thread) {
+            throw new IllegalStateException("A prop of " + scope.getClass()
+                    .getSimpleName()
+                    + " changed on another thread while a navigation runs: change it in an action (runExclusively)");
+        }
+        return this.journal;
+    }
+
     private void rollback(Throwable caught) {
+        this.rollingBack = true;
+        this.effects.clear();
         try {
             // The presenters made for the failed composition go first: what their release changes is undone too
             for (var presenterId : this.curPresenterMap.keySet()) {
@@ -171,7 +214,33 @@ public class CubeNavigation<T extends CubeApplication> {
                     : nextPresenters.get(nextPresenters.size() - 1).place;
             this.journal.discard();
             this.app.navigation = null;
-            this.app.updateHistory();
+            Throwable failed = null;
+            try {
+                this.app.updateHistory();
+            } catch (RuntimeException | Error historyFailed) {
+                failed = historyFailed;
+            }
+            runEffects(failed);
+        }
+    }
+
+    /** Runs what waited for the commit, all of it; then throws {@code first}, or the first failure of an effect. */
+    private void runEffects(Throwable first) {
+        var toRun = new ArrayList<>(this.effects);
+        this.effects.clear();
+        for (var effect : toRun) {
+            try {
+                effect.run();
+            } catch (RuntimeException | Error failed) {
+                if (first == null) {
+                    first = failed;
+                } else {
+                    first.addSuppressed(failed);
+                }
+            }
+        }
+        if (first != null) {
+            throw Rethrow.asRuntimeException(first);
         }
     }
 
@@ -192,6 +261,16 @@ public class CubeNavigation<T extends CubeApplication> {
                     LOG.error("Releasing presenter: " + caught.getMessage());
                 }
             }
+        }
+    }
+
+    /** How a probe's trial ends: as a failure at the last moment, so that it is undone. */
+    static final class TrialEnd extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        TrialEnd() {
+            super("the trial of an undo probe", null, false, false);
         }
     }
 

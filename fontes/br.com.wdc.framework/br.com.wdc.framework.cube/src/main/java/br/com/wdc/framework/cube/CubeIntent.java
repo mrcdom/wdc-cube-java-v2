@@ -67,6 +67,17 @@ public class CubeIntent {
         this.place = place;
     }
 
+    /** Another intent with the same place, parameters and attributes, which can change apart from this one. */
+    CubeIntent copy() {
+        var copy = new CubeIntent();
+        copy.place = this.place;
+        copy.parameters.putAll(this.parameters);
+        if (this.attributes != null) {
+            copy.attributes = new HashMap<>(this.attributes);
+        }
+        return copy;
+    }
+
     public void setAttribute(String name, Object value) {
         if (this.attributes == null) {
             this.attributes = new HashMap<>();
