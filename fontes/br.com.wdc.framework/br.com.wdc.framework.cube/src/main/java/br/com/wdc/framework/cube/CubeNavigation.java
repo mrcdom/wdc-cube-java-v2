@@ -43,6 +43,9 @@ public class CubeNavigation<T extends CubeApplication> {
      */
     List<Runnable> effects = new ArrayList<>();
 
+    /** A probe's trial ({@link UndoProbe}): everything but the commit, then undone as a failure would be. */
+    boolean trial;
+
     /** The thread the navigation runs on: a prop changed on another one while it runs is refused. */
     final Thread thread = Thread.currentThread();
 
@@ -120,6 +123,9 @@ public class CubeNavigation<T extends CubeApplication> {
             }
 
             if (notInterruped) {
+                if (this.trial) {
+                    throw new TrialEnd();
+                }
                 commit(nextPresenters);
             }
             return result;
@@ -255,6 +261,16 @@ public class CubeNavigation<T extends CubeApplication> {
                     LOG.error("Releasing presenter: " + caught.getMessage());
                 }
             }
+        }
+    }
+
+    /** How a probe's trial ends: as a failure at the last moment, so that it is undone. */
+    static final class TrialEnd extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        TrialEnd() {
+            super("the trial of an undo probe", null, false, false);
         }
     }
 

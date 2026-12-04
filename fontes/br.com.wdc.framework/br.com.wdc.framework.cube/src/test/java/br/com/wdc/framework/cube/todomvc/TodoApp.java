@@ -35,6 +35,12 @@ public final class TodoApp extends CubeApplication {
      */
     boolean loadsAtOnce;
 
+    /**
+     * The list starts and stops its timers at once, inside the navigation, instead of once it is accepted: what an
+     * application written before {@code afterCommit} does, which an {@link br.com.wdc.framework.cube.UndoProbe} shows.
+     */
+    boolean timersAtOnce;
+
     /** The root's scope, which the host draws. */
     AppScope appScope;
 
@@ -71,6 +77,15 @@ public final class TodoApp extends CubeApplication {
         var target = (CubePlace) intent.getAttribute(TARGET);
         var query = intent.getQueryString();
         return target.getName() + (query.isEmpty() ? "" : "?" + query);
+    }
+
+    /** Runs what the list does to its timers: once the navigation is accepted, or at once ({@link #timersAtOnce}). */
+    void timers(Runnable effect) {
+        if (timersAtOnce) {
+            effect.run();
+        } else {
+            afterCommit(effect);
+        }
     }
 
     long nextLoadToken() {

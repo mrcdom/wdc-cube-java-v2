@@ -214,11 +214,24 @@ public abstract class CubeApplication {
 
 	CubeNavigation<?> navigation;
 
+	/** Checks, in tests, that each navigation could be undone ({@link UndoProbe}); {@code null} otherwise. */
+	NavigationProbe probe;
+
+	/** What a navigation calls before it starts, when a probe is installed. */
+	interface NavigationProbe {
+
+		void beforeNavigation(CubeApplication app, CubePlace target, CubeIntent intent);
+	}
+
 	/**
 	 * Goes to the place, walking its path from the root. {@code false} when some presenter interrupted the walk. When it
 	 * fails, the composition from before comes back as it was before the failure is thrown (see {@link CubeNavigation}).
 	 */
 	public boolean navigate(CubePlace target, CubeIntent intent) {
+		var probe = this.probe;
+		if (probe != null && this.navigation == null) {
+			probe.beforeNavigation(this, target, intent);
+		}
 		return this.newNavigation().execute(target, intent);
 	}
 
@@ -247,7 +260,7 @@ public abstract class CubeApplication {
 		return found != null ? found : root;
 	}
 
-	private CubeNavigation<?> newNavigation() {
+	CubeNavigation<?> newNavigation() {
         if (this.navigation != null) {
             // checked before interrupting: the navigation in progress then rolls back and gives its slot back
             if (this.navigation.reflowCount > 10) {
@@ -265,6 +278,8 @@ public abstract class CubeApplication {
             newContext.journal = this.navigation.journal;
             // and what waits for the commit
             newContext.effects = this.navigation.effects;
+            // and, for a probe, that it must not commit
+            newContext.trial = this.navigation.trial;
 
             this.navigation = newContext;
             return newContext;

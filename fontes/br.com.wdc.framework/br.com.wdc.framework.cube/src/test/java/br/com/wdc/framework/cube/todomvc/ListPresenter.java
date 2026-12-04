@@ -188,7 +188,7 @@ final class ListPresenter extends AbstractCubePresenter<TodoApp, ListScope> {
                 countdown(row);
             }
         }
-        app.afterCommit(() -> {
+        app.timers(() -> {
             for (var row : rows) {
                 if (row.dueAt.get() != null && !this.rowTimers.containsKey(row.id)) {
                     this.rowTimers.put(row.id, app.clock.every(1000, rowTick(row)));
@@ -240,7 +240,7 @@ final class ListPresenter extends AbstractCubePresenter<TodoApp, ListScope> {
         } else {
             this.scope.clock.set(null);
         }
-        app.afterCommit(() -> {
+        app.timers(() -> {
             if (sprint && this.clockTimer == null) {
                 this.clockTimer = app.clock.every(1000, this.onClockTick::run);
             } else if (!sprint && this.clockTimer != null) {

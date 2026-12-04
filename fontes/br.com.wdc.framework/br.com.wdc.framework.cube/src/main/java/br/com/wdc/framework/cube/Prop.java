@@ -35,6 +35,11 @@ public final class Prop<T> {
         owner.adopt(this.value);
     }
 
+    /** Whether a failed navigation leaves it as it set it. */
+    boolean isKept() {
+        return kept;
+    }
+
     /** The current value. */
     public T get() {
         return value;

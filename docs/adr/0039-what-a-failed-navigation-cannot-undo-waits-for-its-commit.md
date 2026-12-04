@@ -43,13 +43,15 @@ Events waiting for a slow action ran in order only because HotSpot's monitor hap
 - **The actions take turns in the order they arrive.** `runExclusively` hands out turns on a monitor, still TeaVM's only primitive.
   - `CubeApplication.await(answer)` waits, inside an action, for an `Answer` that another action gives. Meanwhile it lets the other actions run: the click that answers, Back, a push. It then waits for its turn again.
   - It is refused inside a navigation, which is one step.
+- **An undo probe, for tests, brings the journal's rules to the normal path.** `UndoProbe.install(app)` tries each navigation before it runs. The trial fails at its last moment and is undone. The probe pictures the state the live presenters hold before and after: their fields, the scopes and their props, collections, and the application's own objects, field by field. Whatever did not come back is reported, so any test that navigates exercises the way back, with no failure injected.
 
 ## Consequences
 
 - All sixteen scenarios pass, and the framework's own tests cover each mechanism (`FailedNavigationTest`, `OneActionAtATimeTest`, `PropTest`).
 - What remains a rule, and how a developer finds it broken:
-  - **A private field changed by a reused presenter in `applyParameters`** is not undone (0037). A test that fails a navigation catches it; otherwise it fails silently.
-  - **A value changed in place inside a prop** (a field of a struct, not a collection) is not undone. Replace it. A test catches it; otherwise it fails silently.
+  - **A private field changed by a reused presenter in `applyParameters`** is not undone (0037). The undo probe reports it in any test that navigates.
+  - **A value changed in place inside a prop** (a field of a struct, not a collection) is not undone. Replace it. The undo probe reports it.
+  - **A timer or subscription a navigation stops or replaces outside `afterCommit`** shows in the presenter's fields, and the undo probe reports it. A timer whose handle no presenter keeps escapes it.
   - **The token of a load is in a prop, and its values come from a counter that is never brought back.** A token counted up from the prop is handed out twice after a rollback. A test with a late answer catches it.
   - **An awaiting action rereads what it depends on when it resumes.** The page it asked from may be gone. A presenter released while an answer is pending gives the answer that cancels.
   - **The first navigation that fails composes nothing**, since there was nothing before it. The host goes elsewhere: the root, or an error page.
@@ -58,6 +60,10 @@ Events waiting for a slow action ran in order only because HotSpot's monitor hap
 
 ## Alternatives considered
 
+- **Rollback by reconstruction** (reapplying the source address, with the navigation a guard asks for deferred until the way back ends): the first version of 0037. It was run against the same scenarios (branch `experiment/rollback-by-reconstruction`). It passes most of them, but:
+  - it gives up the exact way back;
+  - when the network falls during the navigation, it cannot rebuild the source and leaves the application on the target, while the caller is told the navigation failed;
+  - it runs `applyParameters` with an intent the normal path never produces, and a failure there is suppressed while the presenters below compose into the wrong slot.
 - **Compensations registered by the presenter** (`onRollback(restartTimer)`). These run code on the way back, which is what 0037 removed. A compensation that fails leaves half of the way back done.
 - **Filtering the answers of loads by whether the scope is still reachable.** That covers loads only, not timers or subscriptions, and the scope of a reused presenter is always reachable.
 - **Making the dialog a place.** That rewrites the requirement: an action that waits for the user is a common shape, and without `await` it holds the turn of every other event.
