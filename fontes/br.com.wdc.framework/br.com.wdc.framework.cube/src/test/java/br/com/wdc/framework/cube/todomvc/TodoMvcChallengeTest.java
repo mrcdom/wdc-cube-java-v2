@@ -56,6 +56,7 @@ public class TodoMvcChallengeTest {
         app.faults.failApply("todo", new IllegalStateException("detail failed"));
 
         host.open("todo?ls-id=B&td-id=7");
+        settleOrigin("A");
 
         assertEquals(1, host.failures.size());
         assertEquals("list?ls-id=A", host.url());
@@ -102,6 +103,7 @@ public class TodoMvcChallengeTest {
         assertEquals(1, server.pendingLoads("B"));
 
         server.respond("B"); // late
+        settleOrigin("A");
         host.refresh();
 
         assertEquals("list?ls-id=A", host.url());
@@ -229,6 +231,7 @@ public class TodoMvcChallengeTest {
         gate.open();
         flip.join(5_000);
         push.join(5_000);
+        settleOrigin("A");
         host.refresh();
 
         assertEquals("list?ls-id=A", host.url());
@@ -344,6 +347,7 @@ public class TodoMvcChallengeTest {
 
         app.faults.failApply("list", new IllegalStateException("list failed"));
         host.open("list?ls-id=B");
+        settleOrigin("A");
         clock.advance(5_000);
         host.refresh();
 
@@ -518,6 +522,7 @@ public class TodoMvcChallengeTest {
 
         app.faults.failApply("list", new IllegalStateException("list failed"));
         host.open("list?ls-id=C");
+        settleOrigin("A");
 
         assertTrue(host.screen(), host.screen()
                 .contains("1 items left | clear completed"));
@@ -594,9 +599,22 @@ public class TodoMvcChallengeTest {
 
     private void onList(String listId) {
         host.open("list?ls-id=" + listId);
-        server.respond(listId);
+        do { // every load of the list asked so far answers, the stale ones first
+            server.respond(listId);
+        } while (server.pendingLoads(listId) > 0);
         host.refresh();
         assertNotNull(app.listPresenter());
+    }
+
+    /**
+     * Answers the load of the list a failed navigation went back to, when the way back asked for one: a rollback that
+     * rebuilds the list loads it again. With nothing asked, nothing happens.
+     */
+    private void settleOrigin(String listId) {
+        if (server.pendingLoads(listId) > 0) {
+            server.respond(listId);
+            host.refresh();
+        }
     }
 
     /** Waits until the thread stops on a lock or a wait: the event it runs is waiting its turn. */
