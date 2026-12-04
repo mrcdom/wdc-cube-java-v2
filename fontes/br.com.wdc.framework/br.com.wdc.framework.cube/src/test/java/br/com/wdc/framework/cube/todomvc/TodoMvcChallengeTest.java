@@ -561,6 +561,35 @@ public class TodoMvcChallengeTest {
         assertEquals(java.util.List.of("mine"), tags.get());
     }
 
+    // :: C17 — the network falls during the navigation, and stays down
+
+    @Test
+    public void c17_theNetworkFallsDuringANavigation_andTheListFromBeforeComesBackWithoutIt() throws Exception {
+        onList("A");
+        var gate = server.arm("fetchTodo");
+
+        var flip = host.inBackground(() -> host.open("todo?ls-id=B&td-id=7"));
+        gate.awaitEntered(); // the list already switched to B
+        server.down = true;
+        gate.open(); // the detail's call fails: the network is down
+        flip.join(5_000);
+        host.refresh();
+
+        assertEquals(1, host.failures.size());
+        assertEquals("list?ls-id=A", host.url());
+        assertTrue(host.screen(), host.screen()
+                .contains("list A Sprint"));
+        assertTrue("A's todos, with no call to bring them: " + host.screen(), host.screen()
+                .contains("write tests"));
+        assertFalse(host.screen(), host.screen()
+                .contains("[skeleton]"));
+
+        server.down = false;
+        onList("B");
+        assertTrue(host.screen(), host.screen()
+                .contains("buy milk"));
+    }
+
     // :: Helpers
 
     private void onList(String listId) {

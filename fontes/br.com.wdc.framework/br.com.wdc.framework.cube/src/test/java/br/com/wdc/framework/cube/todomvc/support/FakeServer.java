@@ -38,6 +38,9 @@ public final class FakeServer {
     private final List<Consumer<Push>> subscribers = new CopyOnWriteArrayList<>();
     private final Map<String, Integer> calls = new HashMap<>();
 
+    /** The network is down: every call fails, as a request that never reaches the server. */
+    public volatile boolean down;
+
     // :: Data
 
     public synchronized void addList(String id, String name, boolean sprint, boolean shared) {
@@ -53,11 +56,13 @@ public final class FakeServer {
     }
 
     public synchronized List<ListData> lists() {
+        checkUp();
         return List.copyOf(lists.values());
     }
 
     public synchronized ListData listInfo(String listId) {
         count("listInfo");
+        checkUp();
         return lists.get(listId);
     }
 
@@ -70,6 +75,7 @@ public final class FakeServer {
     /** Asks for the todos of a list; {@code callback} gets them when the test answers. */
     public synchronized void loadTodos(String listId, Consumer<List<TodoData>> callback) {
         count("loadTodos");
+        checkUp();
         pending.add(new PendingLoad(listId, callback));
     }
 
@@ -122,6 +128,7 @@ public final class FakeServer {
 
     public TodoData fetchTodo(String listId, long id) {
         pass("fetchTodo");
+        checkUp();
         synchronized (this) {
             return todos.get(listId)
                     .stream()
@@ -159,6 +166,12 @@ public final class FakeServer {
         }
         if (gate != null) {
             gate.pass();
+        }
+    }
+
+    private void checkUp() {
+        if (down) {
+            throw new IllegalStateException("network down");
         }
     }
 
