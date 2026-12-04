@@ -151,6 +151,7 @@ public class UndoProbeTest {
         var difference = probe.differences()
                 .get(0);
         assertTrue(difference, difference.startsWith("to probe-page: PagePresenter(" + PAGE.getId() + ").lastShown: a -> b"));
+        assertEquals("the real navigation set it too", "b", page(app).lastShown);
         assertThrows(AssertionError.class, probe::assertUndoable);
     }
 

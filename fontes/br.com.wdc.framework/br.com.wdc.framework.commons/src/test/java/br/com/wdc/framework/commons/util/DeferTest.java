@@ -26,16 +26,15 @@ public class DeferTest {
         var ran = new ArrayList<String>();
         var first = new IllegalStateException("first");
         var second = new IllegalArgumentException("second");
-        var defer = new Defer();
-        defer.push(() -> ran.add("a"));
-        defer.push(() -> {
-            throw second;
-        });
-        defer.push(() -> ran.add("b"));
-        defer.push(() -> {
-            throw first;
-        });
-        try {
+        try (var defer = new Defer()) {
+            defer.push(() -> ran.add("a"));
+            defer.push(() -> {
+                throw second;
+            });
+            defer.push(() -> ran.add("b"));
+            defer.push(() -> {
+                throw first;
+            });
             defer.run();
             fail("expected the first failure");
         } catch (IllegalStateException caught) {
@@ -49,12 +48,11 @@ public class DeferTest {
     @Test
     public void anErrorDoesNotStopTheOthersEither() {
         var ran = new ArrayList<String>();
-        var defer = new Defer();
-        defer.push(() -> ran.add("a"));
-        defer.push(() -> {
-            throw new AssertionError("boom");
-        });
-        try {
+        try (var defer = new Defer()) {
+            defer.push(() -> ran.add("a"));
+            defer.push(() -> {
+                throw new AssertionError("boom");
+            });
             defer.run();
             fail("expected the error");
         } catch (AssertionError expected) {
@@ -66,25 +64,26 @@ public class DeferTest {
     @Test
     public void anAbsorbedDefer_runsFirst_inItsOwnOrder_andIsLeftEmpty() {
         var ran = new ArrayList<String>();
-        var service = new Defer();
-        service.push(() -> ran.add("service"));
-        var started = new Defer();
-        started.push(() -> ran.add("first started"));
-        started.push(() -> ran.add("second started"));
-        service.absorb(started);
-        started.run();
-        assertEquals(List.of(), ran);
-        service.run();
-        assertEquals(List.of("second started", "first started", "service"), ran);
+        try (var service = new Defer(); var started = new Defer()) {
+            service.push(() -> ran.add("service"));
+            started.push(() -> ran.add("first started"));
+            started.push(() -> ran.add("second started"));
+            service.absorb(started);
+            started.run();
+            assertEquals(List.of(), ran);
+            service.run();
+            assertEquals(List.of("second started", "first started", "service"), ran);
+        }
     }
 
     @Test
     public void runsEachActionOnce() {
         var ran = new ArrayList<String>();
-        var defer = new Defer();
-        defer.push(() -> ran.add("a"));
-        defer.run();
-        defer.run();
+        try (var defer = new Defer()) {
+            defer.push(() -> ran.add("a"));
+            defer.run();
+            defer.run();
+        }
         assertEquals(List.of("a"), ran);
     }
 }

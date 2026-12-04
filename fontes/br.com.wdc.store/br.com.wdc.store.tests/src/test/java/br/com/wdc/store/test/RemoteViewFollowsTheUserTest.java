@@ -117,7 +117,7 @@ public class RemoteViewFollowsTheUserTest {
     @Test
     public void theNotice_comesAfterTheCommit_andNotForAChangeRolledBack() throws Exception {
         var told = new CopyOnWriteArrayList<Long>();
-        try (var listening = auth().onUserSessionsEnded(told::add)) {
+        try (var _ = auth().onUserSessionsEnded(told::add)) {
             StoreTransactions.BEAN.get()
                     .required(tx -> {
                         auth().endSessionsOf(DBReset.JOHN_DOE_ID);
